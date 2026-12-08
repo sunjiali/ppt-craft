@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.8.0 — 2026-12-08
+
+Iteration backlog + a measured Marp quickstart:
+
+- `BACKLOG.md` (new, repo root) — the iteration queue the daily rounds draw from, top-down, one item per round. Six queued items, each with a goal and hard acceptance criteria: chart color theming (fixes the v1.5.0 dark-theme axis-label residual risk), table auto-pagination beyond 8 rows, slide-master background/footer migration (with an explicit feasibility gate), an autoshape icon set, a PptxGenJS prototype to fact-check `routes.md`, and a timing-XML animation feasibility study. Completed items (v1.6.0–v1.8.0) are recorded at the bottom.
+- `references/routes.md` gains a hands-on Marp section: the mapping from this skill's outline format (conclusion-sentence titles, ≤3 bullets, speaker notes) to Marp markdown, the exact commands, and measured results. `examples/marp-quickstart.md` is the working 3-slide template.
+- Measured on this machine (marp-cli 4.5.1 via npx, Node 24): HTML export works end-to-end — 3 slides as 3 `<section>`s, conclusion titles intact, speaker-note comment text carried into the HTML. PPTX export needs a browser engine (none installed system-wide; it only ran with `CHROME_PATH` pointed at puppeteer's chrome-headless-shell), and the product confirms the comparison table first-hand: every slide is a full-page background image (`<p:bg>` blip fill, one PNG per slide in `ppt/media`), with **zero shapes and zero text nodes** — not editable, exactly as documented. Non-interactive runs need `--no-stdin` or the CLI blocks on stdin.
+- No library or checker code changed in this release; both example decks are untouched and still PASS, pytest still 30.
+
 ## v1.7.0 — 2026-12-08
 
 Speaker notes as a first-class part of the build:

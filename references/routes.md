@@ -23,6 +23,38 @@
 4. 有人说「先用 AI 产品（Gamma 类）生成再导出」：导出 PPTX 往往版式走样且订阅付费，
    只学它「先大纲后成页、卡片式排版」的产品思路，不作为生产路线。
 
+## Marp 实操（2026-12-08 本机实测）
+
+什么时候用：只要网页/PDF 交付、要快、内容以文字为主时，Marp 是最省事的路线。
+从本 skill 的大纲（结论句标题 + ≤3 支撑点）转 Marp 几乎是逐行对应：
+
+| 本 skill 大纲 | Marp markdown |
+|---|---|
+| 一页 | 一段 markdown，页间用 `---` 分隔 |
+| 结论句标题 | 页首 `#`（封面级）或 `##`（内容页） |
+| 支撑点 ≤3 条 | 无序列表，逐条对应 |
+| 演讲者备注（讲什么/时长/出处） | HTML 注释 `<!-- 备注：… -->` |
+| 页码 | front-matter 里 `paginate: true` |
+
+最小模板就是仓库里的 `examples/marp-quickstart.md`（3 页，可直接改内容套用）。
+命令（本机实测环境：Node 24 + marp-cli 4.5.1，经 npx 拉取）：
+
+```bash
+npx -y @marp-team/marp-cli --no-stdin deck.md -o deck.html        # 网页版
+npx -y @marp-team/marp-cli --no-stdin deck.md --pptx -o deck.pptx  # PPTX（见下方红线）
+```
+
+实测结论（2026-12-08，本机真跑，非文档转述）：
+- HTML 导出成功：3 页 = 3 个 `<section>`，结论句标题齐全；备注注释的文本被
+  带进 HTML 产物（演讲者视图可用）。
+- PPTX 导出需要一个浏览器内核（Chrome/Edge/Firefox）做渲染，本机无系统浏览器，
+  靠 `CHROME_PATH` 指向 puppeteer 的 chrome-headless-shell 才跑通；无此环境时
+  PPTX 导出直接失败，HTML 导出不受影响。
+- PPTX 产物逐项验过：**每页是整页背景图**（slide 的 `<p:bg>` 图片填充 +
+  每页一张 PNG media），形状数 0、文本节点 0——与对比表的判断一致：
+  不可编辑、不可改字。交付前必须向用户说清，要可编辑就回 python-pptx 路线。
+- 坑：非交互环境跑 marp-cli 要加 `--no-stdin`，否则它会等 stdin 输入挂住。
+
 ## 关键事实与来源
 
 - python-pptx vs PptxGenJS 逐项功能矩阵（打开已有文件、SVG、图片模式、文本拟合等）：

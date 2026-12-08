@@ -18,6 +18,7 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 ```
 .
 ├── SKILL.md                  # the skill itself: workflow, route selection, hard constraints
+├── BACKLOG.md                # iteration queue (daily rounds take items top-down)
 ├── references/
 │   ├── routes.md             # six generation routes compared (python-pptx, PptxGenJS, Marp, Slidev, HTML→image, …)
 │   ├── design-spec.md        # grid / type scale / palette / chart rules / density guide
@@ -28,8 +29,9 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 │   ├── build_example.py      # builds example deck 1
 │   └── build_example2.py     # builds example deck 2
 ├── examples/
-│   ├── server-hardware-intro.pptx   # example 1: 7-slide talk-style deck (verified)
-│   └── ai-tools-selection.pptx      # example 2: 9-slide reading-style deck (verified)
+│   ├── server-hardware-intro.pptx   # example 1: 7-slide talk-style deck (verified, full speaker notes)
+│   ├── ai-tools-selection.pptx      # example 2: 9-slide reading-style deck (verified, full speaker notes)
+│   └── marp-quickstart.md           # Marp-route template (3 slides, HTML export verified)
 ├── tests/
 │   └── test_deck_lib.py      # pytest: EA-font nodes, canvas size, all 13 layouts build, cover-crop math
 ├── requirements.txt
@@ -44,6 +46,8 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 | `examples/ai-tools-selection.pptx` | Reading （阅读型） | 9 | the above plus section dividers, native table page, vs comparison page |
 
 Rebuild them with `scripts/build_example.py` / `scripts/build_example2.py`, and verify with `scripts/check_pptx.py`. Run the component tests with `.venv/bin/python -m pytest tests/ -q` (after `pip install pytest`).
+
+`examples/marp-quickstart.md` is the Marp-route quickstart (3 slides, same outline format); its HTML export is verified end-to-end — see the Marp section in `references/routes.md`. The iteration queue for future releases lives in `BACKLOG.md`.
 
 ## Quick start
 

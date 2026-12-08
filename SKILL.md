@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.7.0
+version: 1.8.0
 license: MIT
 ---
 
@@ -127,7 +127,8 @@ cd ~/workspace/custom-skills/ppt-craft
 
 ## 参考文件
 
-- `references/routes.md` — 六条路线对比表与选型依据（带来源）
+- `BACKLOG.md` — 后续迭代队列（每日迭代轮次从这里自上而下取条目，每条带验收标准）
+- `references/routes.md` — 六条路线对比表与选型依据（带来源）+ Marp 实操节（大纲转 Marp 的对应表、命令与本机实测结论）
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
 - `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、页脚、XML 层转场）
@@ -135,4 +136,5 @@ cd ~/workspace/custom-skills/ppt-craft
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
+- `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
 - `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、13 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动）
