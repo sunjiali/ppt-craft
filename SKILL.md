@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.2.0
+version: 1.3.0
 license: MIT
 ---
 
@@ -112,5 +112,7 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
 - `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、章节过渡、原生表格、对比页、原生图表、三卡、页脚）
 - `scripts/check_pptx.py` — 结构校验脚本
-- `scripts/build_example.py` — 示例生成器（服务器硬件课介绍，7 页）
-- `examples/server-hardware-intro.pptx` — 已验证的示例产物
+- `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页）
+- `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比）
+- `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、10 种版式可生成、原生表格）

@@ -23,14 +23,27 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 │   ├── design-spec.md        # grid / type scale / palette / chart rules / density guide
 │   └── pitfalls.md           # field-tested pitfalls: EA fonts, 4:3 default canvas, chart labels, export fidelity, …
 ├── scripts/
-│   ├── deck_lib.py           # layout component library (cover, TOC, bullets, 3-cards, native chart, big number, closing)
+│   ├── deck_lib.py           # layout component library (cover, TOC, section divider, bullets, 3-cards, native table, vs, native chart, big number, closing)
 │   ├── check_pptx.py         # structural checker for generated .pptx files
-│   └── build_example.py      # builds the example deck below
+│   ├── build_example.py      # builds example deck 1
+│   └── build_example2.py     # builds example deck 2
 ├── examples/
-│   └── server-hardware-intro.pptx   # 7-slide example output (verified)
+│   ├── server-hardware-intro.pptx   # example 1: 7-slide talk-style deck (verified)
+│   └── ai-tools-selection.pptx      # example 2: 9-slide reading-style deck (verified)
+├── tests/
+│   └── test_deck_lib.py      # pytest: EA-font nodes, canvas size, all 10 layouts build
 ├── requirements.txt
 └── LICENSE                   # MIT
 ```
+
+## Examples
+
+| Deck | Style | Pages | Demonstrates |
+|---|---|---|---|
+| `examples/server-hardware-intro.pptx` | Talk (演讲型） | 7 | cover, TOC, bullets + side diagram, 3-cards, native chart, big number, closing |
+| `examples/ai-tools-selection.pptx` | Reading （阅读型） | 9 | the above plus section dividers, native table page, vs comparison page |
+
+Rebuild them with `scripts/build_example.py` / `scripts/build_example2.py`, and verify with `scripts/check_pptx.py`. Run the component tests with `.venv/bin/python -m pytest tests/ -q` (after `pip install pytest`).
 
 ## Quick start
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.0 — 2026-12-08
+
+Second example + component tests:
+
+- `examples/ai-tools-selection.pptx` — new 9-slide reading-style example (《AI 工具选型汇报》), built by `scripts/build_example2.py`; exercises all three v1.1.0 layouts (2 section dividers, native cost table, vs page) alongside cover/TOC/bullets/cards3/closing. Cost figures are labelled in the footer as internal illustrative estimates, not vendor quotes. Passes `check_pptx.py` with zero findings; render-inspected.
+- `tests/test_deck_lib.py` — minimal pytest suite (13 tests): `set_font` writes both `a:ea` and `a:latin` typefaces; `new_deck` canvas is exactly 13.333 × 7.5 in; all 10 layout components build a slide without error; `table_page` produces a real native table object with header + data rows. All 13 pass.
+- README gains an Examples section registering both decks and the test command.
+
 ## v1.2.0 — 2026-12-08
 
 Stronger checker (`scripts/check_pptx.py`), three new check families:
