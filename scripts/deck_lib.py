@@ -266,6 +266,122 @@ def big_number(prs, title, number, unit, desc, page_no, total, kicker=None):
     return s
 
 
+def section_divider(prs, number, title, subtitle="", page_no=None, total=None):
+    """章节过渡页：深色底 + 大号章节号 + 章节标题。与封面/结尾同为深色页，不带页眉。"""
+    s = blank(prs)
+    bg_fill(s, "primary")
+    add_text(s, MARGIN, 1.55, 3.6, 1.9,
+             [(f"{number:02d}", dict(size=110, color="accent", bold=True))])
+    rect(s, MARGIN + 0.05, 3.62, 1.1, 0.1, fill="accent")
+    add_text(s, MARGIN, 3.95, CONTENT_W, 1.1,
+             [(title, dict(size=FS_DISPLAY, color="bg", bold=True))])
+    if subtitle:
+        add_text(s, MARGIN, 5.15, CONTENT_W, 0.55,
+                 [(subtitle, dict(size=20, color="line"))])
+    add_text(s, MARGIN, 6.6, CONTENT_W, 0.4,
+             [(f"SECTION {number:02d}", dict(size=FS_CAPTION, color="line"))])
+    if page_no and total:
+        add_text(s, SLIDE_W - MARGIN - 1.0, FOOTER_Y, 1.0, 0.3,
+                 [(f"{page_no} / {total}", dict(size=FS_FOOT, color="line"))],
+                 align=PP_ALIGN.RIGHT)
+    return s
+
+
+def table_page(prs, title, headers, rows, page_no, total, kicker=None,
+               col_widths=None, source=""):
+    """原生表格页：headers=[列名]，rows=[[单元格,...],...]，col_widths 为英寸列表（默认均分）。
+
+    用 python-pptx 原生 table（PowerPoint 里可改数改字），表头主色底白字，
+    数据行白/底色交替带（banding），不画假表格、不拼矩形。
+    """
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    ncols = len(headers)
+    widths = col_widths or [CONTENT_W / ncols] * ncols
+    assert len(widths) == ncols and abs(sum(widths) - CONTENT_W) < 0.05, \
+        "col_widths 必须与列数一致且总和 = 内容宽 12.0in"
+    tx, ty = MARGIN, BODY_TOP + 0.2
+    nrows = len(rows) + 1
+    avail = FOOTER_Y - ty - 0.25
+    head_h = 0.55
+    row_h = min(0.62, (avail - head_h) / max(1, len(rows)))
+    gf = s.shapes.add_table(nrows, ncols, Inches(tx), Inches(ty),
+                            Inches(CONTENT_W), Inches(head_h + row_h * len(rows)))
+    table = gf.table
+    table.first_row = False     # 关掉库默认主题样式，填充全部手动控色
+    table.horz_banding = False
+    for j, w in enumerate(widths):
+        table.columns[j].width = Inches(w)
+    table.rows[0].height = Inches(head_h)
+    for i in range(len(rows)):
+        table.rows[i + 1].height = Inches(row_h)
+
+    def fill_cell(cell, text, size, color, bold, fill):
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = PALETTE[fill]
+        cell.margin_left = cell.margin_right = Inches(0.12)
+        cell.margin_top = cell.margin_bottom = Inches(0.03)
+        cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+        tf = cell.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        r = p.add_run()
+        r.text = str(text)
+        set_font(r, size=size, color=color, bold=bold)
+
+    for j, h in enumerate(headers):
+        fill_cell(table.cell(0, j), h, FS_CAPTION + 2, "bg", True, "primary")
+    for i, row in enumerate(rows):
+        band = "card" if i % 2 == 0 else "bg"
+        for j, val in enumerate(row):
+            fill_cell(table.cell(i + 1, j), val, FS_CAPTION + 2, "ink", False, band)
+    footer(s, page_no, total, note=source)
+    return s
+
+
+def vs_page(prs, title, left, right, page_no, total, kicker=None):
+    """对比页：left/right = (栏标题, [要点,...])，左右两栏卡片对照，中央 VS 圆标。
+
+    左栏辅色头、右栏强调色头，要点条数两边尽量对齐（版式规范见 design-spec）。
+    """
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    cw, y, h = 5.72, BODY_TOP + 0.25, 4.55
+    for side_i, (label, points) in enumerate((left, right)):
+        x = MARGIN + side_i * (cw + 0.56)
+        head_color = "secondary" if side_i == 0 else "accent"
+        rect(s, x, y, cw, h, fill="card", line="line")
+        rect(s, x, y, cw, 0.78, fill=head_color)
+        add_text(s, x + 0.3, y + 0.16, cw - 0.6, 0.5,
+                 [(label, dict(size=22, color="bg", bold=True))])
+        py = y + 1.05
+        for pt in points:
+            rect(s, x + 0.3, py + 0.11, 0.14, 0.14, fill=head_color)
+            add_text(s, x + 0.62, py, cw - 0.92, 0.75,
+                     [(pt, dict(size=FS_CAPTION + 2, color="ink"))], line_spacing=1.25)
+            py += 0.82
+    # 中央 VS 圆标（椭圆形状 + 白字），压在两卡间隙正中
+    d = 0.78
+    cx, cy = SLIDE_W / 2 - d / 2, y + h / 2 - d / 2
+    circ = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx), Inches(cy), Inches(d), Inches(d))
+    circ.fill.solid()
+    circ.fill.fore_color.rgb = PALETTE["primary"]
+    circ.line.color.rgb = PALETTE["bg"]
+    circ.line.width = Pt(2.25)
+    circ.shadow.inherit = False
+    tf = circ.text_frame
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    p = tf.paragraphs[0]
+    p.alignment = PP_ALIGN.CENTER
+    r = p.add_run()
+    r.text = "VS"
+    set_font(r, size=20, color="bg", bold=True)
+    footer(s, page_no, total)
+    return s
+
+
 def closing(prs, line1, line2, meta=""):
     s = blank(prs)
     bg_fill(s, "primary")

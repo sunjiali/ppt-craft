@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.1.0 — 2026-12-08
+
+New layouts in `deck_lib.py` (now 10 components):
+
+- `section_divider` — chapter divider page: dark primary background, oversized accent chapter number, 54 pt title; fixes the SKILL.md layout list, which promised a section divider that didn't exist in code.
+- `table_page` — native python-pptx table page: primary header row, banded body rows, caller-supplied column widths (asserted to sum to the 12.0 in content width); no rectangle-assembled fake tables.
+- `vs_page` — two-column comparison page: equal-width cards, secondary/accent headers, centered primary "VS" badge.
+- `references/design-spec.md`: layout specs for the three new components (divider discipline, table rules — ≤8 rows, banding instead of borders; vs rules — equal point counts, same-dimension comparisons).
+- Verified: a 3-slide deck using only the new layouts passes `check_pptx.py` (0 warnings) and LibreOffice render inspection; the v1.0.0 example deck still passes unchanged.
+
 ## v1.0.0 — 2026-12-08
 
 Initial public release.
