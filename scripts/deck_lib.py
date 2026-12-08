@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""ppt-craft 组件库：16:9 网格 + 四档字阶 + 三色配色 + 东亚字体安全文本 + 原生图表。
+
+所有版式组件只从网格常量推导坐标，避免形状越界；所有颜色只引用 PALETTE，
+避免主题色漂移；所有文字只走 set_font，同时写 a:latin 与 a:ea。
+"""
+from pptx import Presentation
+from pptx.util import Inches, Pt, Emu
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.oxml.ns import qn
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION
+import copy
+
+# ---------- 画布与网格（英寸） ----------
+SLIDE_W, SLIDE_H = 13.333, 7.5
+MARGIN = 0.67                      # 四边页边距（约 5% 宽）
+CONTENT_W = SLIDE_W - 2 * MARGIN   # 12.0
+TITLE_TOP, TITLE_H = 0.45, 0.85
+BODY_TOP = 1.55
+FOOTER_Y = 7.08
+
+# ---------- 字阶（pt） ----------
+FS_DISPLAY, FS_TITLE, FS_BODY, FS_CAPTION, FS_FOOT = 54, 32, 20, 14, 11
+
+# ---------- 配色（60/30/10，显式 RGB，不用主题色） ----------
+PALETTE = {
+    "bg": RGBColor(0xFA, 0xFA, 0xF7),
+    "ink": RGBColor(0x1A, 0x1A, 0x1A),
+    "primary": RGBColor(0x1B, 0x2A, 0x4A),   # 墨蓝：标题/结构
+    "secondary": RGBColor(0x2E, 0x7D, 0x6B), # 青：辅助系列
+    "accent": RGBColor(0xE8, 0x83, 0x3A),    # 橙：每页最多点两处
+    "gray": RGBColor(0x6B, 0x72, 0x80),
+    "line": RGBColor(0xD8, 0xD8, 0xD2),
+    "card": RGBColor(0xFF, 0xFF, 0xFF),
+}
+
+FONT_ZH = "Noto Sans CJK SC"   # 本机可渲染；交付 Windows 时可换「微软雅黑」
+FONT_EN = "Calibri"
+
+
+def new_deck():
+    prs = Presentation()
+    prs.slide_width = Inches(SLIDE_W)   # 必须手动设：默认是 4:3
+    prs.slide_height = Inches(SLIDE_H)
+    return prs
+
+
+def blank(prs):
+    return prs.slides.add_slide(prs.slide_layouts[6])
+
+
+def set_font(run, size=FS_BODY, bold=False, color="ink", name=FONT_ZH):
+    """同时写 a:latin / a:ea / a:cs —— 只写 font.name 时中文不生效。"""
+    f = run.font
+    f.size = Pt(size)
+    f.bold = bold
+    f.color.rgb = PALETTE[color] if isinstance(color, str) else color
+    f.name = name
+    rPr = run._r.get_or_add_rPr()
+    for tag in ("a:latin", "a:ea", "a:cs"):
+        el = rPr.find(qn(tag))
+        if el is None:
+            el = rPr.makeelement(qn(tag), {})
+            rPr.append(el)
+        el.set("typeface", name)
+
+
+def add_text(slide, x, y, w, h, runs, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP,
+             line_spacing=1.15, space_after=Pt(6)):
+    """runs: [(text, dict(set_font kwargs)), ...] 每项一段；或段内多 run 用 list 嵌套。"""
+    box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    tf = box.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = anchor
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    for i, para in enumerate(runs):
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        p.alignment = align
+        p.line_spacing = line_spacing
+        p.space_after = space_after
+        items = para if isinstance(para, list) else [para]
+        for text, kw in items:
+            r = p.add_run()
+            r.text = text
+            set_font(r, **kw)
+    return box
+
+
+def rect(slide, x, y, w, h, fill="primary", line=None):
+    sp = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+    if fill is None:
+        sp.fill.background()
+    else:
+        sp.fill.solid()
+        sp.fill.fore_color.rgb = PALETTE[fill] if isinstance(fill, str) else fill
+    if line is None:
+        sp.line.fill.background()
+    else:
+        sp.line.color.rgb = PALETTE[line] if isinstance(line, str) else line
+        sp.line.width = Pt(1)
+    sp.shadow.inherit = False
+    return sp
+
+
+def bg_fill(slide, color="bg"):
+    rect(slide, 0, 0, SLIDE_W, SLIDE_H, fill=color)
+
+
+def footer(slide, page_no, total, note=""):
+    add_text(slide, MARGIN, FOOTER_Y, 9.5, 0.3,
+             [(note, dict(size=FS_FOOT, color="gray"))])
+    add_text(slide, SLIDE_W - MARGIN - 1.0, FOOTER_Y, 1.0, 0.3,
+             [(f"{page_no} / {total}", dict(size=FS_FOOT, color="gray"))],
+             align=PP_ALIGN.RIGHT)
+
+
+def header(slide, title, kicker=None):
+    """内容页统一页眉：强调条 + 结论句标题，位置全 deck 锁定。"""
+    rect(slide, MARGIN, TITLE_TOP + 0.08, 0.09, 0.62, fill="accent")
+    x = MARGIN + 0.28
+    if kicker:
+        add_text(slide, x, TITLE_TOP - 0.02, CONTENT_W - 0.3, 0.3,
+                 [(kicker, dict(size=FS_CAPTION, color="secondary", bold=True))])
+        add_text(slide, x, TITLE_TOP + 0.26, CONTENT_W - 0.3, 0.62,
+                 [(title, dict(size=FS_TITLE, color="primary", bold=True))])
+    else:
+        add_text(slide, x, TITLE_TOP, CONTENT_W - 0.3, TITLE_H,
+                 [(title, dict(size=FS_TITLE, color="primary", bold=True))])
+
+
+# ---------- 版式组件 ----------
+
+def cover(prs, title, subtitle, meta=""):
+    s = blank(prs)
+    bg_fill(s, "primary")
+    rect(s, MARGIN, 2.02, 1.1, 0.1, fill="accent")
+    add_text(s, MARGIN, 2.3, CONTENT_W, 1.6,
+             [(title, dict(size=FS_DISPLAY, color="bg", bold=True))])
+    add_text(s, MARGIN, 3.75, CONTENT_W, 0.6,
+             [(subtitle, dict(size=24, color="bg"))])
+    if meta:
+        add_text(s, MARGIN, 6.6, CONTENT_W, 0.4,
+                 [(meta, dict(size=FS_CAPTION, color="line"))])
+    return s
+
+
+def toc(prs, items, page_no, total, title="目录"):
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title)
+    y = BODY_TOP + 0.25
+    for i, (t, d) in enumerate(items, 1):
+        add_text(s, MARGIN + 0.3, y, 0.9, 0.6,
+                 [(f"{i:02d}", dict(size=28, color="accent", bold=True))])
+        add_text(s, MARGIN + 1.3, y + 0.02, 7.5, 0.5,
+                 [(t, dict(size=22, color="primary", bold=True))])
+        add_text(s, MARGIN + 1.3, y + 0.48, 9.5, 0.4,
+                 [(d, dict(size=FS_CAPTION, color="gray"))])
+        y += 1.18
+    footer(s, page_no, total)
+    return s
+
+
+def bullets(prs, title, points, page_no, total, kicker=None, side=None):
+    """左文右图版式：points=[(小标题, 正文)]；side 为可选的右侧图示绘制回调。"""
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    text_w = 6.9 if side else CONTENT_W
+    y = BODY_TOP + 0.2
+    for head, body in points:
+        rect(s, MARGIN + 0.05, y + 0.13, 0.16, 0.16, fill="secondary")
+        add_text(s, MARGIN + 0.42, y, text_w - 0.4, 0.45,
+                 [(head, dict(size=FS_BODY, color="ink", bold=True))])
+        add_text(s, MARGIN + 0.42, y + 0.48, text_w - 0.4, 0.85,
+                 [(body, dict(size=FS_CAPTION + 2, color="gray"))], line_spacing=1.25)
+        y += 1.52
+    if side:
+        side(s, MARGIN + 7.3, BODY_TOP + 0.15, 4.7, 4.9)
+    footer(s, page_no, total)
+    return s
+
+
+def cards3(prs, title, cards, page_no, total, kicker=None):
+    """三卡版式：cards=[(卡标题, 大字/图示位, 说明)]"""
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    cw, gap, y, h = 3.84, 0.24, BODY_TOP + 0.25, 4.55
+    for i, (t, big, desc) in enumerate(cards):
+        x = MARGIN + i * (cw + gap)
+        rect(s, x, y, cw, h, fill="card", line="line")
+        rect(s, x, y, cw, 0.09, fill="accent" if i == 1 else "secondary")
+        add_text(s, x + 0.3, y + 0.35, cw - 0.6, 0.5,
+                 [(t, dict(size=22, color="primary", bold=True))])
+        add_text(s, x + 0.3, y + 1.15, cw - 0.6, 1.2,
+                 [(big, dict(size=40, color="accent", bold=True))])
+        add_text(s, x + 0.3, y + 2.6, cw - 0.6, 1.7,
+                 [(desc, dict(size=FS_CAPTION + 2, color="gray"))], line_spacing=1.3)
+    footer(s, page_no, total)
+    return s
+
+
+def chart_page(prs, title, categories, series, notes, page_no, total,
+               kicker=None, source="", unit=""):
+    """原生条形图 + 右侧注解。series=[(系列名, [数值], PALETTE键)]"""
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    cd = CategoryChartData()
+    cd.categories = categories
+    for name, vals, _c in series:
+        cd.add_series(name, vals)
+    gx, gy, gw, gh = MARGIN, BODY_TOP + 0.2, 7.6, 4.85
+    chart = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED,
+                               Inches(gx), Inches(gy), Inches(gw), Inches(gh), cd).chart
+    chart.has_title = False  # 否则会把系列名当图表标题，与页标题重复
+    chart.has_legend = len(series) > 1
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+    chart.value_axis.has_title = bool(unit)
+    if unit:
+        chart.value_axis.axis_title.text_frame.text = unit
+    chart.category_axis.tick_labels.font.size = Pt(12)
+    chart.value_axis.tick_labels.font.size = Pt(12)
+    chart.value_axis.has_major_gridlines = True
+    for idx, (_n, _v, ckey) in enumerate(series):
+        ser = chart.series[idx]
+        ser.format.fill.solid()
+        ser.format.fill.fore_color.rgb = PALETTE[ckey]
+        # 坑：has_data_labels 只建 dLbls 元素，showVal 默认为 0，不显式开就看不见标签
+        ser.has_data_labels = True
+        dl = ser.data_labels
+        dl.show_value = True
+        dl.show_category_name = False
+        dl.show_legend_key = False
+        dl.font.size = Pt(12)
+        dl.font.color.rgb = PALETTE["ink"]
+        dl.position = XL_LABEL_POSITION.OUTSIDE_END
+    nx = MARGIN + 8.0
+    add_text(s, nx, BODY_TOP + 0.35, CONTENT_W - 8.0, 0.5,
+             [("怎么看", dict(size=FS_BODY, color="primary", bold=True))])
+    y = BODY_TOP + 1.0
+    for n in notes:
+        add_text(s, nx, y, CONTENT_W - 8.0, 1.1,
+                 [(n, dict(size=FS_CAPTION + 2, color="ink"))], line_spacing=1.3)
+        y += 1.25
+    footer(s, page_no, total, note=source)
+    return s
+
+
+def big_number(prs, title, number, unit, desc, page_no, total, kicker=None):
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    add_text(s, MARGIN, 2.2, 7.2, 2.2,
+             [[(number, dict(size=110, color="accent", bold=True)),
+               (" " + unit, dict(size=36, color="primary", bold=True))]])
+    add_text(s, MARGIN + 7.6, 2.55, CONTENT_W - 7.6, 2.6,
+             [(desc, dict(size=FS_BODY, color="ink"))], line_spacing=1.35)
+    footer(s, page_no, total)
+    return s
+
+
+def closing(prs, line1, line2, meta=""):
+    s = blank(prs)
+    bg_fill(s, "primary")
+    add_text(s, MARGIN, 2.6, CONTENT_W, 1.2,
+             [(line1, dict(size=44, color="bg", bold=True))], align=PP_ALIGN.CENTER)
+    add_text(s, MARGIN, 3.9, CONTENT_W, 0.7,
+             [(line2, dict(size=22, color="line"))], align=PP_ALIGN.CENTER)
+    if meta:
+        add_text(s, MARGIN, 6.6, CONTENT_W, 0.4,
+                 [(meta, dict(size=FS_CAPTION, color="line"))], align=PP_ALIGN.CENTER)
+    return s

@@ -1,0 +1,92 @@
+# ppt-craft
+
+An end-to-end **PPT production skill** for AI agents that actually renders: it turns a topic or source material into a real, editable `.pptx` — not just an outline.
+
+Default route: [python-pptx](https://python-pptx.readthedocs.io/) generating **native shapes and native charts** (the file stays fully editable in PowerPoint), wrapped in a fixed design system (grid / type scale / palette) and a mandatory verify loop.
+
+## Why
+
+Most "AI makes slides" workflows stop at an outline, or export slide images that can't be edited. ppt-craft is the production layer:
+
+- **Native objects only** — real text boxes, shapes and charts; no screenshot slides passed off as editable decks.
+- **A design system, not vibes** — 12-column grid, 4-step type scale (54/32/20/14 pt), 60-30-10 three-color palette, locked header positions.
+- **East-Asian font safe** — every run writes both `a:latin` and `a:ea` typefaces, so Chinese text doesn't silently fall back to a wrong font.
+- **Verify before delivery** — a structural checker (page count, 16:9 canvas, placeholder leftovers, out-of-bounds shapes, estimated text overflow, missing EA fonts) plus a render-and-eyeball pass. Fail means fix the generator, not the artifact.
+
+## Repository layout
+
+```
+.
+├── SKILL.md                  # the skill itself: workflow, route selection, hard constraints
+├── references/
+│   ├── routes.md             # six generation routes compared (python-pptx, PptxGenJS, Marp, Slidev, HTML→image, …)
+│   ├── design-spec.md        # grid / type scale / palette / chart rules / density guide
+│   └── pitfalls.md           # field-tested pitfalls: EA fonts, 4:3 default canvas, chart labels, export fidelity, …
+├── scripts/
+│   ├── deck_lib.py           # layout component library (cover, TOC, bullets, 3-cards, native chart, big number, closing)
+│   ├── check_pptx.py         # structural checker for generated .pptx files
+│   └── build_example.py      # builds the example deck below
+├── examples/
+│   └── server-hardware-intro.pptx   # 7-slide example output (verified)
+├── requirements.txt
+└── LICENSE                   # MIT
+```
+
+## Quick start
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+# build the example deck (7 slides)
+.venv/bin/python scripts/build_example.py
+
+# run the structural checker on any deck
+.venv/bin/python scripts/check_pptx.py examples/server-hardware-intro.pptx
+```
+
+Render inspection (optional, needs LibreOffice):
+
+```bash
+soffice --headless --convert-to pdf examples/server-hardware-intro.pptx --outdir /tmp/qa
+pdftoppm -png -r 60 /tmp/qa/server-hardware-intro.pdf /tmp/qa/page
+```
+
+## Use as an agent skill
+
+Copy this repository into your agent's skills directory (e.g. `~/.claude/skills/ppt-craft/` or your `custom-skills/` folder). The agent reads `SKILL.md` and follows its six-step workflow:
+
+1. **Align** — audience, slide budget, deliverable format, brand constraints, data sources.
+2. **Outline first** — every slide title is a conclusion sentence, not a topic label.
+3. **Pick layouts** — one primary layout per slide, from the component library.
+4. **Generate** — compose with `deck_lib.py`; never hand-place raw coordinates.
+5. **Verify** — `check_pptx.py` must PASS, then render and inspect every page.
+6. **Iterate** — fix the generator code and regenerate; never patch the output file directly.
+
+### Division of labor
+
+If you also use a narrative-design skill (e.g. `humanize-ppt`: talk structure, per-slide media decisions, delivery QA), that layer decides *what to say*; ppt-craft is the layer that *builds the file*. They chain: narrative plan → ppt-craft renders → narrative QA. If you only need the file, use ppt-craft alone.
+
+## Design system (summary)
+
+| Item | Rule |
+|---|---|
+| Canvas | 16:9, 13.333 × 7.5 in |
+| Grid | 0.67 in margins, 12 columns, locked header |
+| Type scale | Display 54 / Title 32 / Body 20 / Caption 14 pt |
+| Palette | 3 colors in 60 / 30 / 10 proportion, no fourth color |
+| Charts | native `add_chart` only — never fake charts from rectangles or screenshots |
+| Fonts | set via `deck_lib.set_font()` so `a:ea` is always written |
+
+Full spec: [references/design-spec.md](references/design-spec.md).
+
+## Limitations
+
+- No animations or transitions (python-pptx doesn't support them).
+- LibreOffice rendering differs slightly from PowerPoint; do a final check in PowerPoint before important deliveries.
+- The overflow check is a heuristic estimate — it complements, not replaces, visual inspection.
+- Default CJK font in `deck_lib.py` is `Noto Sans CJK SC`; change the constant to e.g. Microsoft YaHei when delivering to Windows users.
+
+## License
+
+[MIT](LICENSE)

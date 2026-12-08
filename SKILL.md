@@ -1,0 +1,113 @@
+---
+name: ppt-craft
+description: >-
+  End-to-end PPT production skill that actually renders: turns a topic or
+  source material into a real, editable .pptx (default route: python-pptx
+  native shapes + native charts), with a fixed grid/type-scale/palette
+  design system, an East-Asian-font-safe text pipeline, and a mandatory
+  verify loop (structural check script + LibreOffice render inspection).
+  Use when the user asks to 做PPT / 生成PPT / make slides / 把这份材料做成
+  PPTX and wants the file itself, not just an outline. For talk-first
+  narrative design (AST outline, per-page media decisions, post-render
+  演讲体检), use humanize-ppt first — see 分工 below.
+version: 1.0.0
+license: MIT
+---
+
+# PPT Craft — 做得出文件的 PPT 制作
+
+Humanize PPT 负责「讲什么、怎么讲」（叙事大纲 + 演讲体检，**不渲染**）；
+PPT Craft 负责「做出来」（选型 → 代码生成原生 PPTX → 结构校验 → 渲染目检 → 迭代）。
+两者可串联：humanize-ppt 出 `slide_plan.json` → 本 skill 按 plan 渲染 → humanize-ppt 跑 `--qa-from` 体检。
+用户只要文件、不要演讲叙事设计时，直接用本 skill，不要先绕 humanize。
+
+## 主推路线（一句话）
+
+**默认：python-pptx 从零生成原生可编辑 PPTX**（真实形状 + 原生图表，交付后用户能在
+PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `references/routes.md`：
+
+| 场景 | 路线 |
+|---|---|
+| 通用交付、数据报告、课程课件（默认） | python-pptx 原生生成（本 skill 的 `scripts/deck_lib.py`） |
+| 改用户给的现成 .pptx 模板（换字、套版） | python-pptx 打开模板改 run 文本；大改版式则解包 XML 直改（见 pitfalls） |
+| JS/前端栈项目内嵌生成 | PptxGenJS（零依赖、支持 SVG、HTML 转 PPTX；但打不开已有 pptx） |
+| 只要网页演示 / 不需要可编辑 PPTX | Slidev（代码多的技术分享）/ Marp（一份 Markdown 快速出活）/ reveal.js（高度定制） |
+| 视觉上限优先、可接受整页图片 | HTML/CSS 设计 → 无头 Chrome 截图整页嵌入（**不可编辑，只作兜底**） |
+
+红线：Markdown 工具（Marp/Slidev）导出的 PPTX 本质是整页图片，文字不可编辑——
+交付前必须向用户说清，不要把图片版冒充可编辑版。
+
+## 工作流（六步，不许跳步）
+
+### 1. 需求对齐（动手前先定死五件事）
+- 受众与场景：演讲型（现场讲，字少图大）还是阅读型（发出去自己看，信息密度可高）？
+- 页数预算与时长：演讲型约 1 页/1–2 分钟；阅读型按信息块数定。
+- 交付格式：可编辑 PPTX（默认）/ PDF / 网页。
+- 品牌约束：有无模板、主题色、Logo；没有就用本 skill 默认设计系统。
+- 数据来源：图表数据从哪来——数字必须有出处，不许编造。
+
+### 2. 大纲先行（先文字，后版式）
+先写纯文字大纲：每页一行 = **结论句标题**（不是话题词，是完整判断句，
+如「内存带宽而非容量决定大模型推理上限」）+ 3 个以内支撑点。
+标题写不出结论句，说明这页没想清楚，先改大纲不要开工渲染。
+
+### 3. 版式选型
+从 `scripts/deck_lib.py` 的版式组件里选，每页只用一种主版式：
+封面 / 目录 / 章节过渡 / 左文右图 / 上标题下三卡 / 图表页（原生图表+右侧注解）/
+大数字页 / 结尾页。版式清单与网格参数见 `references/design-spec.md`。
+
+### 4. 生成
+用 `deck_lib.py` 组件拼页，不裸写坐标。硬约束（细节见 design-spec）：
+- 画布 16:9：`prs.slide_width = Inches(13.333)`，`slide_height = Inches(7.5)`（python-pptx 默认 4:3，必须手动改）。
+- 全 deck 同一网格：页边距 0.67"，12 列网格，标题位置锁定。
+- 字阶只用四档：Display 54 / Title 32 / Body 20 / Caption 14（pt）；正文不低于 18 的等效可读性，脚注可到 12–14。
+- 配色三色 60/30/10：主色 + 中性 + 强调，全 deck 不许出现第四种彩色。
+- 中文字体必须走 `deck_lib.set_font()`（同时写 `a:latin` 与 `a:ea` 东亚字体节点，
+  只写 `font.name` 中文不生效——见 pitfalls 第 1 条）。
+- 图表用原生图表（`add_chart`），不许用矩形拼假图表、不许截图贴图冒充。
+
+### 5. 验证（两道门，缺一不可）
+1. **结构校验**：跑 `scripts/check_pptx.py <file.pptx>`——查页数、画布尺寸与
+   16:9 比例、占位符残留文本（Click to add…/单击此处…）、形状越界、文本框
+   估算溢出、东亚字体缺失。FAIL 不许交付。
+2. **渲染目检**：LibreOffice 无头转 PNG 逐页看（命令见下），重点看文字截断、
+   对齐漂移、图表标签重叠。脚本查不出「难看」，眼睛必须过一遍。
+
+```bash
+soffice --headless --convert-to pdf deck.pptx --outdir /tmp/qa
+pdftoppm -png -r 60 /tmp/qa/deck.pdf /tmp/qa/page   # 再逐页 read 图片
+```
+
+### 6. 迭代
+验证暴露的问题先修**生成代码/组件**，再重新生成复验——不要直接改产物文件。
+同一问题修两轮不过，停下来把卡点写清报告，不要硬凑交付。
+
+## 快速开始
+
+```bash
+cd ~/workspace/custom-skills/ppt-craft
+.venv/bin/python scripts/build_example.py   # 生成 examples/server-hardware-intro.pptx
+.venv/bin/python scripts/check_pptx.py examples/server-hardware-intro.pptx
+```
+
+首次使用先建环境：`python3 -m venv .venv && .venv/bin/pip install python-pptx Pillow`。
+
+## 与其他 skill 的分工
+
+- **humanize-ppt**：演讲叙事层（AST 大纲、逐页媒体决策、渲染后演讲体检），不渲染。
+  做「要上台讲的重要 deck」先走它出 brief，再回本 skill 渲染。
+- **documents**：成品文件的读取/校对口径（引用定位到页/片、渲染页检查）与本 skill 一致；
+  本 skill 只管生产，不管文档问答。
+- **guizang-ppt-skill / ppt-master 等外部渲染器**（humanize-ppt 的下游）：风格模板型
+  HTML 路线与 SVG→DrawingML 路线，属于「设计稿型」生产；本 skill 是「工程型」生产
+  （数据驱动、批量、模板填充占优）。用户点名要某种风格模板时走它们，不要硬套本 skill。
+
+## 参考文件
+
+- `references/routes.md` — 六条路线对比表与选型依据（带来源）
+- `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
+- `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、原生图表、三卡、页脚）
+- `scripts/check_pptx.py` — 结构校验脚本
+- `scripts/build_example.py` — 示例生成器（服务器硬件课介绍，7 页）
+- `examples/server-hardware-intro.pptx` — 已验证的示例产物
