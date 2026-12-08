@@ -382,6 +382,119 @@ def vs_page(prs, title, left, right, page_no, total, kicker=None):
     return s
 
 
+# ---------- 图片版式（v1.4.0） ----------
+
+def add_image_cover(slide, path, x, y, w, h):
+    """把图片按目标框 cover-crop 填充：不变形、不拉伸，超出部分居中裁掉。
+
+    原理：用 python-pptx 的 crop 属性（写入 DrawingML 的 srcRect），不预裁剪文件。
+    先按框尺寸插入图片（frame = 框），再比较源图宽高比与框宽高比：图更宽就左右
+    各裁 (1 - 框比/图比)/2，图更高就上下各裁 (1 - 图比/框比)/2。渲染端只显示
+    srcRect 区域并缩放进 frame；裁后区域宽高比与框一致，所以不变形。
+    原图只存一份、换框只改 crop 数值，是选 crop 路线而非 PIL 预裁剪的原因。
+    """
+    from PIL import Image
+    iw, ih = Image.open(path).size
+    img_ratio, box_ratio = iw / ih, w / h
+    pic = slide.shapes.add_picture(path, Inches(x), Inches(y), Inches(w), Inches(h))
+    if img_ratio > box_ratio:        # 图更宽：裁左右
+        crop = (1 - box_ratio / img_ratio) / 2
+        pic.crop_left = crop
+        pic.crop_right = crop
+    elif img_ratio < box_ratio:      # 图更高：裁上下
+        crop = (1 - img_ratio / box_ratio) / 2
+        pic.crop_top = crop
+        pic.crop_bottom = crop
+    return pic
+
+
+def _set_fill_alpha(shape, opacity_pct):
+    """给实色填充设不透明度（0–100）。python-pptx 无此 API，直接在 solidFill 的
+    srgbClr 下挂 a:alpha 子元素（val 单位为千分之一百分比，100% = 100000）。"""
+    solidFill = shape.fill._xPr.find(qn("a:solidFill"))
+    srgb = solidFill.find(qn("a:srgbClr"))
+    alpha = srgb.makeelement(qn("a:alpha"), {"val": str(int(opacity_pct * 1000))})
+    srgb.append(alpha)
+
+
+def image_full(prs, image, title, caption="", page_no=None, total=None):
+    """全幅图片页：图铺满整个画布（cover-crop），底部压一条半透明深色标题条，
+    条内标题 + 一行说明。适合章节封面、实景展示页；主体别放在画面最下 1.3in。"""
+    s = blank(prs)
+    add_image_cover(s, image, 0, 0, SLIDE_W, SLIDE_H)
+    bar_h = 1.30
+    bar = rect(s, 0, SLIDE_H - bar_h, SLIDE_W, bar_h, fill="primary")
+    _set_fill_alpha(bar, 78)
+    add_text(s, MARGIN, SLIDE_H - bar_h + 0.16, CONTENT_W - 1.3, 0.62,
+             [(title, dict(size=28, color="bg", bold=True))])
+    if caption:
+        add_text(s, MARGIN, SLIDE_H - bar_h + 0.80, CONTENT_W - 1.3, 0.4,
+                 [(caption, dict(size=FS_CAPTION, color="line"))])
+    if page_no and total:
+        add_text(s, SLIDE_W - MARGIN - 1.0, SLIDE_H - 0.52, 1.0, 0.3,
+                 [(f"{page_no} / {total}", dict(size=FS_FOOT, color="line"))],
+                 align=PP_ALIGN.RIGHT)
+    return s
+
+
+def image_side(prs, title, points, image, page_no, total, kicker=None, side="right"):
+    """图文侧栏页：图占一侧全高（5.75in ≈ 43% 宽，cover-crop），另一侧结论句
+    标题 + 要点列表。points 同 bullets：[(小标题, 正文), ...]，最多 3 条。
+    side="right" 图在右（默认），"left" 图在左；页眉与页脚都收进文本侧，不压图。"""
+    assert side in ("left", "right")
+    s = blank(prs)
+    bg_fill(s)
+    img_w = 5.75
+    if side == "right":
+        add_image_cover(s, image, SLIDE_W - img_w, 0, img_w, SLIDE_H)
+        tx, tw = MARGIN, SLIDE_W - img_w - MARGIN - 0.55
+    else:
+        add_image_cover(s, image, 0, 0, img_w, SLIDE_H)
+        tx, tw = img_w + 0.55, SLIDE_W - img_w - 0.55 - MARGIN
+    rect(s, tx, TITLE_TOP + 0.08, 0.09, 0.62, fill="accent")
+    hx = tx + 0.28
+    if kicker:
+        add_text(s, hx, TITLE_TOP - 0.02, tw - 0.3, 0.3,
+                 [(kicker, dict(size=FS_CAPTION, color="secondary", bold=True))])
+        add_text(s, hx, TITLE_TOP + 0.26, tw - 0.3, 0.62,
+                 [(title, dict(size=FS_TITLE, color="primary", bold=True))])
+    else:
+        add_text(s, hx, TITLE_TOP, tw - 0.3, TITLE_H,
+                 [(title, dict(size=FS_TITLE, color="primary", bold=True))])
+    y = BODY_TOP + 0.2
+    for head, body in points:
+        rect(s, tx + 0.05, y + 0.13, 0.16, 0.16, fill="secondary")
+        add_text(s, tx + 0.42, y, tw - 0.42, 0.45,
+                 [(head, dict(size=FS_BODY, color="ink", bold=True))])
+        add_text(s, tx + 0.42, y + 0.48, tw - 0.42, 0.85,
+                 [(body, dict(size=FS_CAPTION + 2, color="gray"))], line_spacing=1.25)
+        y += 1.52
+    add_text(s, tx, FOOTER_Y, tw, 0.3,
+             [(f"{page_no} / {total}", dict(size=FS_FOOT, color="gray"))],
+             align=PP_ALIGN.LEFT if side == "right" else PP_ALIGN.RIGHT)
+    return s
+
+
+def gallery4(prs, title, items, page_no, total, kicker=None):
+    """四宫格图页：items = [(图片路径, caption), ...] 恰好 4 项，2×2 排列。
+    每格图片 cover-crop 填充（格子 5.85×2.02in），下方一行 caption（≤ 一行）。"""
+    assert len(items) == 4, "gallery4 需要恰好 4 项 (图片, caption)"
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    gap, img_h, cap_h = 0.30, 2.02, 0.34
+    cw = (CONTENT_W - gap) / 2
+    y0, pitch = BODY_TOP + 0.18, img_h + cap_h + 0.30
+    for i, (path, cap) in enumerate(items):
+        r, c = divmod(i, 2)
+        x, y = MARGIN + c * (cw + gap), y0 + r * pitch
+        add_image_cover(s, path, x, y, cw, img_h)
+        add_text(s, x, y + img_h + 0.06, cw, cap_h,
+                 [(cap, dict(size=FS_CAPTION, color="gray"))])
+    footer(s, page_no, total)
+    return s
+
+
 def closing(prs, line1, line2, meta=""):
     s = blank(prs)
     bg_fill(s, "primary")

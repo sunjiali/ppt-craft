@@ -62,6 +62,58 @@ def test_layout_builds_one_slide(name, fn):
     assert _one_slide_count(fn) == 1
 
 
+def _make_img(tmp_path, name, w, h):
+    from PIL import Image
+    p = tmp_path / name
+    Image.new("RGB", (w, h), (40, 80, 120)).save(str(p))
+    return str(p)
+
+
+def test_cover_crop_wide_image_crops_left_right(tmp_path):
+    # 3:1 全景图进 16:9 全幅框：图比 3.0 > 框比 1.778 → 左右各裁 (1 - 1.778/3)/2 ≈ 0.2037
+    img = _make_img(tmp_path, "pano.png", 2400, 800)
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    pic = dl.add_image_cover(s, img, 0, 0, dl.SLIDE_W, dl.SLIDE_H)
+    assert abs(pic.crop_left - 0.2037) < 0.001
+    assert abs(pic.crop_right - 0.2037) < 0.001
+    assert pic.crop_top == 0 and pic.crop_bottom == 0
+
+
+def test_cover_crop_tall_image_crops_top_bottom_less(tmp_path):
+    # 2:3 竖图进 5.75×7.5 侧栏框：图比 0.667 < 框比 0.767 → 上下各裁 ≈ 0.0652
+    img = _make_img(tmp_path, "port.png", 600, 900)
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    pic = dl.add_image_cover(s, img, 0, 0, 5.75, 7.5)
+    assert abs(pic.crop_top - 0.0652) < 0.001
+    assert pic.crop_left == 0
+
+
+def test_cover_crop_flat_box_crops_top_bottom(tmp_path):
+    # 4:3 图进 5.85×2.02 四宫格框：图比 1.333 < 框比 2.896 → 上下各裁 (1 - 1.333/2.896)/2 ≈ 0.2698
+    img = _make_img(tmp_path, "std.png", 800, 600)
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    pic = dl.add_image_cover(s, img, 0, 0, 5.85, 2.02)
+    assert abs(pic.crop_top - 0.2698) < 0.001
+    assert abs(pic.crop_bottom - 0.2698) < 0.001
+    assert pic.crop_left == 0
+
+
+def test_image_layouts_build(tmp_path):
+    img = _make_img(tmp_path, "a.png", 800, 600)
+    prs = dl.new_deck()
+    dl.image_full(prs, img, "全幅", "说明", 1, 4)
+    dl.image_side(prs, "右图", [("点", "文")], img, 2, 4)
+    dl.image_side(prs, "左图", [("点", "文")], img, 3, 4, side="left")
+    dl.gallery4(prs, "四宫格", [(img, f"图{i}") for i in range(4)], 4, 4)
+    assert len(prs.slides._sldIdLst) == 4
+    pics = [sh for sl in prs.slides for sh in sl.shapes
+            if sh.shape_type == 13]  # PICTURE
+    assert len(pics) == 1 + 1 + 1 + 4
+
+
 def test_table_page_creates_native_table():
     prs = dl.new_deck()
     s = dl.table_page(prs, "标题", ["列一", "列二"], [["甲", "乙"], ["丙", "丁"]], 1, 1)

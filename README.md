@@ -23,7 +23,7 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 │   ├── design-spec.md        # grid / type scale / palette / chart rules / density guide
 │   └── pitfalls.md           # field-tested pitfalls: EA fonts, 4:3 default canvas, chart labels, export fidelity, …
 ├── scripts/
-│   ├── deck_lib.py           # layout component library (cover, TOC, section divider, bullets, 3-cards, native table, vs, native chart, big number, closing)
+│   ├── deck_lib.py           # layout component library (cover, TOC, section divider, bullets, 3-cards, native table, vs, native chart, big number, full-bleed image, image sidebar, 2×2 gallery, closing)
 │   ├── check_pptx.py         # structural checker for generated .pptx files
 │   ├── build_example.py      # builds example deck 1
 │   └── build_example2.py     # builds example deck 2
@@ -31,7 +31,7 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 │   ├── server-hardware-intro.pptx   # example 1: 7-slide talk-style deck (verified)
 │   └── ai-tools-selection.pptx      # example 2: 9-slide reading-style deck (verified)
 ├── tests/
-│   └── test_deck_lib.py      # pytest: EA-font nodes, canvas size, all 10 layouts build
+│   └── test_deck_lib.py      # pytest: EA-font nodes, canvas size, all 13 layouts build, cover-crop math
 ├── requirements.txt
 └── LICENSE                   # MIT
 ```

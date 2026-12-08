@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.4.0 — 2026-12-08
+
+Image layouts in `deck_lib.py` (now 13 components), all fed through one cover-crop helper:
+
+- `add_image_cover` — cover-crop image placement via python-pptx crop attributes (DrawingML `srcRect`), no pre-cropping and no distortion: the wider dimension is center-cropped so the visible region's aspect exactly matches the target box. The code comment records why crop beats PIL pre-cropping (single stored copy, re-boxing only changes crop values).
+- `image_full` — full-bleed image page with a translucent dark title bar (primary at 78% opacity via an `a:alpha` element, since python-pptx has no fill-alpha API) carrying a 28 pt title + one caption line.
+- `image_side` — image sidebar page: full-height image at 5.75 in (≈43% width) on either side (`side="left"/"right"`), header and footer kept inside the text column so nothing overlaps the image.
+- `gallery4` — 2×2 gallery page, each cell cover-cropped (5.85×2.02 in) with a one-line caption.
+- `references/design-spec.md`: image-layout spec section (cover-crop is the only way in; title-bar discipline; sidebar and gallery rules). SKILL.md layout list gains the three image layouts.
+- Verified: a purpose-built 5-slide deck (PIL test images with circles/crosshairs at 4:3, 2:3 and an extreme 3:1 panorama, plus a real illustration) passes `check_pptx.py` with zero findings; LibreOffice render inspection of all 5 pages confirms circles stay round under every crop, the translucent bar doesn't hide subjects, and captions are untruncated. Both example decks still PASS. pytest grows to 17 (crop-math assertions for wide/tall/flat-box cases + image-layout build test). Note: two new crop tests initially failed on wrong expectations in the test itself (crop direction inverted); the library math was confirmed correct against the renders and the tests were fixed — recorded here for honesty.
+
 ## v1.3.0 — 2026-12-08
 
 Second example + component tests:

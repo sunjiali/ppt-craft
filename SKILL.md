@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.3.0
+version: 1.4.0
 license: MIT
 ---
 
@@ -54,7 +54,8 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 ### 3. 版式选型
 从 `scripts/deck_lib.py` 的版式组件里选，每页只用一种主版式：
 封面 / 目录 / 章节过渡 / 左文右图 / 上标题下三卡 / 原生表格页 / 对比页 /
-图表页（原生图表+右侧注解）/ 大数字页 / 结尾页。
+图表页（原生图表+右侧注解）/ 大数字页 / 全幅图片页 / 图文侧栏页 / 四宫格图页 /
+结尾页。图片一律走 `add_image_cover` 裁剪填充，不许拉伸贴图。
 版式清单与网格参数见 `references/design-spec.md`。
 
 ### 4. 生成
@@ -110,9 +111,9 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/routes.md` — 六条路线对比表与选型依据（带来源）
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
-- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、章节过渡、原生表格、对比页、原生图表、三卡、页脚）
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、页脚）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、10 种版式可生成、原生表格）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、13 种版式可生成、原生表格、图片 cover-crop 数学）
