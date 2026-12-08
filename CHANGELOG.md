@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.11.0 — 2026-12-08
+
+Title-quality heuristic check (BACKLOG item 1, design-research §1/§4):
+
+- `scripts/check_pptx.py` gains `title_quality_issue(title)` + `check_title_quality`:
+  content-page titles (same locked-header identification as the v1.10.0 line
+  check, now shared via `find_content_title`) get two WARN-only findings —
+  effective length ≤ 6 chars → 「标题过短」 (topic word, not a conclusion
+  sentence), and no verb-like word and no quantified number (Arabic digits /
+  Chinese numerals / % / ‰ / 倍) → 「标题缺少动词/量化数字」. Structural
+  page titles (目录/大纲/议程/附录) are exempt. The verb list is deliberately
+  narrow and prefers false negatives over false positives: single-character
+  verbs are limited to 「懂」 and 「是」 — 管/排/差/看/选/做/靠/省/赚/花/赢
+  all collide with nouns （管理/安排/差距/看法/选择/做法/可靠/省份/赚钱/
+  花费/赢利） and were dropped after a real test failure (「供应链管理现状」
+  slipping through on 「管」); the example decks' titles that used those
+  verbs pass via other signals (numerals or two-character verbs).
+- `references/design-spec.md` records the heuristic as the checkable form of
+  the action-title rule; SKILL.md's checker list and test inventory updated.
+
+Verified: a purpose-built 6-slide validation deck — 「市场情况」 WARNs as too
+short, 「用户画像与行为特征」 WARNs as verb/number-less, the TOC page
+「目录」 is exempt, and conclusion titles （内存带宽而非容量决定大模型推理
+上限 / 99.9% 可用性，翻译成时间） pass clean; the deck renders in
+LibreOffice with no truncation/overlap. Both example decks still PASS with
+zero WARNs — no new false positives. pytest 37 → 40 (heuristic positive/
+negative cases ×6 each + end-to-end checker run + example-deck no-new-WARN
+regression). No layout code changed, so no example deck was regenerated.
+
 ## v1.10.0 — 2026-12-08
 
 Design-system upgrades from the v1.9.0 research (`references/design-research.md`):

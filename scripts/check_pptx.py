@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失 /
 字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/ 备注覆盖（v1.7.0）/
-标题行数（v1.10.0：内容页标题估算 >2 行 WARN）。
+标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
+标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）。
 
 用法：check_pptx.py <file.pptx> [--expect-pages N]
 退出码：0 = PASS（可含 WARN），1 = FAIL。
@@ -229,17 +230,10 @@ def check_transition(slide, page, fails):
         fails.append(f"p{page}: 转场 dur={dur!r} 不是正整数毫秒")
 
 
-def check_title_lines(slide, page, warns):
-    """标题行数检查（v1.10.0）：内容页标题估算 >2 行 → WARN。
-
-    依据：咨询风 action title 上限两行（genppt/McKinsey 拆解），且 Duarte
-    「三秒测试」下两行以上的标题读不完。标题的识别是版式启发式：位于页面
-    顶部带（top ≤0.85"）、靠左（left ≤2.2"）、最大字号 ≥28pt 的文本框里
-    最靠上的一个——正好覆盖 header() 的锁定位置，又避开封面（top 2.3"）、
-    章节页与大数字（top ≥1.5"）的大字元素。行数估算与 est_overflow 同口径
-    （CJK 全宽、拉丁 0.55 倍字号宽）。只 WARN 不 FAIL：标题长短最终是
-    内容判断，机器只负责把可疑的挑出来。
-    """
+def find_content_title(slide):
+    """找内容页标题：顶部带（top ≤0.85"）、靠左（left ≤2.2"）、最大字号 ≥28pt
+    的文本框里最靠上的一个；无则返回 None。正好覆盖 header() 的锁定位置，
+    又避开封面（top 2.3"）、章节页与大数字页（top ≥1.5"）的大字元素。"""
     cands = []
     for shape in slide.shapes:
         if not getattr(shape, "has_text_frame", False):
@@ -253,8 +247,21 @@ def check_title_lines(slide, page, warns):
         if sizes and max(sizes) >= 28:
             cands.append(shape)
     if not cands:
+        return None
+    return min(cands, key=lambda sh: sh.top)
+
+
+def check_title_lines(slide, page, warns):
+    """标题行数检查（v1.10.0）：内容页标题估算 >2 行 → WARN。
+
+    依据：咨询风 action title 上限两行（genppt/McKinsey 拆解），且 Duarte
+    「三秒测试」下两行以上的标题读不完。行数估算与 est_overflow 同口径
+    （CJK 全宽、拉丁 0.55 倍字号宽）。只 WARN 不 FAIL：标题长短最终是
+    内容判断，机器只负责把可疑的挑出来。
+    """
+    shape = find_content_title(slide)
+    if shape is None:
         return
-    shape = min(cands, key=lambda sh: sh.top)
     w_in = shape.width / 914400 - 0.2
     if w_in <= 0:
         return
@@ -270,6 +277,70 @@ def check_title_lines(slide, page, warns):
     if lines > 2:
         warns.append(f"p{page}: 标题估算 {lines} 行 > 2 行"
                      "（action title 应 ≤2 行，三秒读不完的标题不是结论句）")
+
+
+# ---------- 标题质量启发式（v1.11.0） ----------
+
+TITLE_MIN_CHARS = 6        # 有效字数 ≤6 视为话题词（不是结论句）
+STRUCTURAL_TITLES = {"目录", "大纲", "议程", "附录"}  # 结构页标题不参与质量检查
+_TITLE_PUNCT = " ，。！？；：、·—-()（）《》\"\"''「」　 \t\n"
+_TITLE_NUMERALS = "一二三四五六七八九十百千万亿两"
+# 动词性词（结论句的信号）：变化 / 判断 / 动作 / 认知 / 比较类。
+# 词表刻意收窄，宁漏报不误报：不在表里的动词只会漏报，不会把好标题误判。
+# 单字动词只收两个：懂（「不懂硬件」类判断句）、是（「X 是 Y」判断句）。
+# 其余单字动词（管/排/差/看/选/做/靠/省/赚/花/赢）一律不收——它们都撞
+# 名词（管理/安排/差距/看法/选择/做法/可靠/省份/赚钱/花费/赢利），
+# 收进来会把话题词放过；示例 deck 的相关标题另有数词或双字动词兜底。
+TITLE_VERBS = (
+    "提升", "增长", "下降", "降低", "减少", "增加", "翻倍", "翻番", "扩大",
+    "缩小", "改变", "改善", "优化", "升级", "加速", "逆转", "反转", "回升",
+    "回落", "上涨", "下跌", "决定", "成为", "超过", "低于", "等于", "优于",
+    "胜过", "意味着", "表明", "证明", "说明", "反映", "体现", "揭示",
+    "实现", "推动", "驱动", "支撑", "达到", "解决", "避免", "防止", "抓住",
+    "错过", "告别", "取代", "替代", "颠覆", "重构", "重塑", "打破", "打通",
+    "落地", "交付", "完成", "打造", "建立", "搭建", "构建", "形成", "产生",
+    "创造", "带来", "导致", "引发", "造成", "影响", "左右", "了解", "知道",
+    "认识", "看清", "记住", "学会", "掌握", "避开", "绕过", "跨过", "快于",
+    "慢于", "高于", "多于", "少于", "强于", "弱于", "好于", "差于",
+    "托管", "对照", "采购", "选型",
+    "懂", "是",
+)
+
+
+def title_quality_issue(title):
+    """标题质量启发式（v1.11.0）：返回 WARN 文本或 None。
+
+    action title 应是完整结论句——有动词、最好含量化比较（design-research §4）。
+    三档判断，宁漏报不误报：
+    1. 结构页标题（目录/大纲/议程/附录）不查；
+    2. 有效字数（去标点空格后）≤6 → 话题词；
+    3. 既无动词性词、又无量化数字（阿拉伯数字/中文数词/%/‰/倍）→ 疑似话题词。
+    只 WARN 不 FAIL：标题措辞最终是内容判断，机器只负责把可疑的挑出来。
+    """
+    t = (title or "").strip()
+    if t in STRUCTURAL_TITLES:
+        return None
+    core = "".join(ch for ch in t if ch not in _TITLE_PUNCT)
+    if len(core) <= TITLE_MIN_CHARS:
+        return (f"标题过短（{len(core)} 字）「{t[:20]}」，像话题词而非结论句"
+                "（action title 应是完整判断句，见 design-spec）")
+    if any(ch.isdigit() or ch in _TITLE_NUMERALS for ch in core) \
+            or "%" in core or "‰" in core or "倍" in core:
+        return None
+    if any(v in core for v in TITLE_VERBS):
+        return None
+    return (f"标题缺少动词/量化数字「{t[:20]}」，疑似话题词"
+            "（建议改写为含动词或量化比较的结论句）")
+
+
+def check_title_quality(slide, page, warns):
+    """标题质量启发式检查（v1.11.0）：只 WARN 不 FAIL。"""
+    shape = find_content_title(slide)
+    if shape is None:
+        return
+    issue = title_quality_issue(shape.text_frame.text)
+    if issue:
+        warns.append(f"p{page}: {issue}")
 
 
 def detect_theme(prs):
@@ -312,6 +383,7 @@ def main():
     for i, slide in enumerate(prs.slides, 1):
         check_transition(slide, i, fails)
         check_title_lines(slide, i, warns)
+        check_title_quality(slide, i, warns)
         for shape in slide.shapes:
             # 越界
             try:

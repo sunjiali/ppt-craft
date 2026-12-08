@@ -404,3 +404,67 @@ def test_table_page_creates_native_table():
     tables = [sh for sh in s.shapes if getattr(sh, "has_table", False) and sh.has_table]
     assert len(tables) == 1
     assert len(tables[0].table.rows) == 3  # 表头 + 2 数据行
+
+
+# ---------- 标题质量启发式（v1.11.0） ----------
+
+def _load_checker():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "check_pptx", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                   "..", "scripts", "check_pptx.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_title_quality_topic_words_warn():
+    """话题词标题命中 WARN：过短（≤6 字）与缺动词/量化数字两档各 ≥3 例。"""
+    chk = _load_checker()
+    for t in ("市场情况", "成本分析", "行业竞争格局"):
+        assert "过短" in (chk.title_quality_issue(t) or ""), t
+    for t in ("用户画像与行为特征", "供应链管理现状", "产品功能与使用场景"):
+        assert "缺少动词" in (chk.title_quality_issue(t) or ""), t
+
+
+def test_title_quality_conclusion_titles_pass():
+    """结论句标题不命中：动词 / 量化数字 / 结构页豁免各有覆盖。"""
+    chk = _load_checker()
+    for t in ("内存带宽而非容量决定大模型推理上限",   # 动词「决定」
+              "存储介质速度差出一个数量级",          # 动词「差」+ 数词「一」
+              "三类工具各管一段，不能互相替代",       # 动词「管/替代」+ 数词「三」
+              "99.9% 可用性，翻译成时间",             # 阿拉伯数字 + %
+              "选型先过三条标准，产品名单最后看"):    # 动词「选型/看」+ 数词「三」
+        assert chk.title_quality_issue(t) is None, t
+    assert chk.title_quality_issue("目录") is None     # 结构页豁免
+    assert chk.title_quality_issue("大纲") is None
+
+
+def test_checker_title_quality_end_to_end(tmp_path):
+    """端到端：话题词标题页 WARN、结论句标题页不 WARN；示例 deck 零新增误报。"""
+    import subprocess
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    prs = dl.new_deck()
+    dl.bullets(prs, "市场情况", [("小标题", "正文")], 1, 3)
+    dl.bullets(prs, "用户画像与行为特征", [("小标题", "正文")], 2, 3)
+    dl.bullets(prs, "三类工具各管一段，不能互相替代", [("小标题", "正文")], 3, 3)
+    p = tmp_path / "titles.pptx"
+    prs.save(str(p))
+    r = subprocess.run([sys.executable, checker, str(p)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0
+    assert "p1: 标题过短" in r.stdout
+    assert "p2: 标题缺少动词" in r.stdout
+    assert "p3: 标题过短" not in r.stdout
+    assert "p3: 标题缺少动词" not in r.stdout
+    # 两个示例 deck：不新增标题质量 WARN（基线为零 WARN）
+    ex_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "..", "examples")
+    for name in ("server-hardware-intro.pptx", "ai-tools-selection.pptx"):
+        r2 = subprocess.run([sys.executable, checker,
+                             os.path.join(ex_dir, name)],
+                            capture_output=True, text=True)
+        assert r2.returncode == 0
+        assert "标题过短" not in r2.stdout, name
+        assert "标题缺少动词" not in r2.stdout, name
