@@ -1,17 +1,42 @@
 #!/usr/bin/env python3
-"""ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失。
+"""ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失 /
+字号下限 / 调色板外颜色 / 图片缺失破图。
 
 用法：check_pptx.py <file.pptx> [--expect-pages N]
 退出码：0 = PASS（可含 WARN），1 = FAIL。
+
+字号规则（v1.2.0）：任一 run 显式字号 < 12pt → FAIL（脚注下限）；
+正文型段落（总字数 ≥ 40）最大 run 字号 < 18pt → WARN（正文下限）。
+未显式设字号的 run（继承主题）跳过，不误报。
+配色规则：填充/线条/字体/表格单元格/图表系列的实色 RGB 必须落在 PALETTE 内
+（与 deck_lib.PALETTE 同步，改色板时两处一起改），超出 → WARN。
+图片规则：图片形状的 blob 为空或 Pillow 解码失败 → FAIL；图片占位符未填充 → FAIL。
 溢出为启发式估算（按字宽≈字号、CJK 全宽计），抓明显塞爆，最终以渲染目检为准。
 """
-import sys, math
+import sys, math, io
 from pptx import Presentation
 from pptx.util import Emu
 from pptx.oxml.ns import qn
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 RESIDUE = ["click to add", "单击此处", "点击添加", "lorem ipsum"]
 EMU_W, EMU_H = 12192000, 6858000  # 13.333" x 7.5"
+
+FONT_FLOOR_PT = 12     # 脚注下限：低于此值 FAIL
+BODY_MIN_PT = 18       # 正文下限：正文型段落低于此值 WARN
+BODY_MIN_CHARS = 40    # 判定「正文型段落」的最小字数
+
+# 与 deck_lib.PALETTE 同步（十六进制大写）
+PALETTE_HEX = {
+    "FAFAF7",  # bg
+    "1A1A1A",  # ink
+    "1B2A4A",  # primary
+    "2E7D6B",  # secondary
+    "E8833A",  # accent
+    "6B7280",  # gray
+    "D8D8D2",  # line
+    "FFFFFF",  # card
+}
 
 
 def has_cjk(t):
@@ -50,6 +75,109 @@ def est_overflow(shape):
     return None
 
 
+def rgb_hex(color_format):
+    """取实色 RGB 的十六进制串；非 RGB（主题色/未设）返回 None。"""
+    try:
+        c = color_format.rgb
+        return str(c) if c is not None else None
+    except Exception:
+        return None
+
+
+def check_text_frame(tf, page, fails, warns, where=""):
+    """对一个 text_frame 跑残留 / a:ea / 字号三类检查。"""
+    for p in tf.paragraphs:
+        sizes = []
+        for r in p.runs:
+            low = r.text.lower()
+            if any(k in low for k in RESIDUE):
+                fails.append(f"p{page}: 占位符残留「{r.text[:30]}」")
+            if has_cjk(r.text):
+                rPr = r._r.find(qn("a:rPr"))
+                ea = rPr.find(qn("a:ea")) if rPr is not None else None
+                if ea is None or not ea.get("typeface"):
+                    warns.append(f"p{page}: 中文 run 未设 a:ea 东亚字体「{r.text[:12]}」")
+            if r.font.size is not None:
+                sz = r.font.size.pt
+                sizes.append(sz)
+                if sz < FONT_FLOOR_PT:
+                    fails.append(
+                        f"p{page}: 字号 {sz:g}pt 低于下限 {FONT_FLOOR_PT}pt{where}「{r.text[:12]}」")
+        text_len = sum(len(r.text) for r in p.runs)
+        if sizes and text_len >= BODY_MIN_CHARS and max(sizes) < BODY_MIN_PT:
+            warns.append(
+                f"p{page}: 正文型段落（{text_len} 字）最大字号 {max(sizes):g}pt "
+                f"低于正文下限 {BODY_MIN_PT}pt{where}")
+
+
+def collect_colors(shape, page, warns, seen):
+    """递归收集形状的填充/线条/字体实色，调色板外 → WARN（按页+色去重）。"""
+    def note(hexv, what):
+        if hexv and hexv not in PALETTE_HEX and (page, hexv) not in seen:
+            seen.add((page, hexv))
+            warns.append(f"p{page}: 调色板外颜色 #{hexv}（{what}）")
+
+    if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+        for sub in shape.shapes:
+            collect_colors(sub, page, warns, seen)
+        return
+    try:
+        if shape.fill is not None and shape.fill.type is not None and int(shape.fill.type) == 1:
+            note(rgb_hex(shape.fill.fore_color), "填充")
+    except Exception:
+        pass
+    try:
+        if shape.line is not None:
+            note(rgb_hex(shape.line.color), "线条")
+    except Exception:
+        pass
+    if getattr(shape, "has_text_frame", False):
+        for p in shape.text_frame.paragraphs:
+            for r in p.runs:
+                try:
+                    note(rgb_hex(r.font.color), "字体")
+                except Exception:
+                    pass
+    if getattr(shape, "has_table", False) and shape.has_table:
+        for row in shape.table.rows:
+            for cell in row.cells:
+                try:
+                    if int(cell.fill.type) == 1:
+                        note(rgb_hex(cell.fill.fore_color), "表格填充")
+                except Exception:
+                    pass
+    if getattr(shape, "has_chart", False) and shape.has_chart:
+        for ser in shape.chart.series:
+            try:
+                if int(ser.format.fill.type) == 1:
+                    note(rgb_hex(ser.format.fill.fore_color), "图表系列")
+            except Exception:
+                pass
+
+
+def check_picture(shape, page, fails):
+    """图片形状：blob 空/解码失败 → FAIL；图片占位符未填充 → FAIL。"""
+    if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+        try:
+            blob = shape.image.blob
+        except Exception:
+            fails.append(f"p{page}: 图片无法读取 image part（id {shape.shape_id}）")
+            return
+        if not blob:
+            fails.append(f"p{page}: 图片数据为空（id {shape.shape_id}）")
+            return
+        try:
+            from PIL import Image
+            Image.open(io.BytesIO(blob)).verify()
+        except Exception as e:
+            fails.append(f"p{page}: 图片已损坏，解码失败（id {shape.shape_id}）: {e}")
+    elif shape.shape_type == MSO_SHAPE_TYPE.PLACEHOLDER:
+        ph = shape._element.find(qn("p:nvPr"))
+        ph_el = shape._element.find(f".//{qn('p:ph')}")
+        if ph_el is not None and ph_el.get("type") == "pic":
+            fails.append(f"p{page}: 图片占位符未填充（id {shape.shape_id}）")
+
+
 def main():
     path = sys.argv[1]
     expect = None
@@ -67,9 +195,9 @@ def main():
     if abs(ratio - 16 / 9) > 0.01:
         fails.append(f"宽高比 {ratio:.3f} 不是 16:9")
 
+    color_seen = set()
     for i, slide in enumerate(prs.slides, 1):
         for shape in slide.shapes:
-            name = shape.shape_type
             # 越界
             try:
                 if shape.left is not None and shape.width is not None:
@@ -79,18 +207,16 @@ def main():
                         fails.append(f"p{i}: 形状越界 ({shape.shape_id})")
             except Exception:
                 pass
+            collect_colors(shape, i, warns, color_seen)
+            check_picture(shape, i, fails)
+            if getattr(shape, "has_table", False) and shape.has_table:
+                for row in shape.table.rows:
+                    for cell in row.cells:
+                        check_text_frame(cell.text_frame, i, fails, warns, where="·表格")
+                continue
             if not shape.has_text_frame:
                 continue
-            for p in shape.text_frame.paragraphs:
-                for r in p.runs:
-                    low = r.text.lower()
-                    if any(k in low for k in RESIDUE):
-                        fails.append(f"p{i}: 占位符残留「{r.text[:30]}」")
-                    if has_cjk(r.text):
-                        rPr = r._r.find(qn("a:rPr"))
-                        ea = rPr.find(qn("a:ea")) if rPr is not None else None
-                        if ea is None or not ea.get("typeface"):
-                            warns.append(f"p{i}: 中文 run 未设 a:ea 东亚字体「{r.text[:12]}」")
+            check_text_frame(shape.text_frame, i, fails, warns)
             ov = est_overflow(shape)
             if ov:
                 warns.append(f"p{i}: 疑似文本溢出 — {ov}")

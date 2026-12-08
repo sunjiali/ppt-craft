@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.1.0
+version: 1.2.0
 license: MIT
 ---
 
@@ -70,7 +70,9 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 ### 5. 验证（两道门，缺一不可）
 1. **结构校验**：跑 `scripts/check_pptx.py <file.pptx>`——查页数、画布尺寸与
    16:9 比例、占位符残留文本（Click to add…/单击此处…）、形状越界、文本框
-   估算溢出、东亚字体缺失。FAIL 不许交付。
+   估算溢出、东亚字体缺失、字号下限（任一 run <12pt FAIL；正文型段落
+   ≥40 字且最大字号 <18pt WARN）、调色板外颜色（实色 RGB 不在 PALETTE 内
+   WARN）、图片完整性（blob 损坏/占位符未填充 FAIL）。FAIL 不许交付。
 2. **渲染目检**：LibreOffice 无头转 PNG 逐页看（命令见下），重点看文字截断、
    对齐漂移、图表标签重叠。脚本查不出「难看」，眼睛必须过一遍。
 

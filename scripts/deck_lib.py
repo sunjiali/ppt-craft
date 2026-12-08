@@ -23,7 +23,7 @@ BODY_TOP = 1.55
 FOOTER_Y = 7.08
 
 # ---------- 字阶（pt） ----------
-FS_DISPLAY, FS_TITLE, FS_BODY, FS_CAPTION, FS_FOOT = 54, 32, 20, 14, 11
+FS_DISPLAY, FS_TITLE, FS_BODY, FS_CAPTION, FS_FOOT = 54, 32, 20, 14, 12
 
 # ---------- 配色（60/30/10，显式 RGB，不用主题色） ----------
 PALETTE = {
