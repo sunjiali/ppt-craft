@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.5.0 — 2026-12-08
+
+Theme system: palette + fonts become presets, components go theme-driven, the checker follows the deck's theme.
+
+- `deck_lib.THEMES` with three presets — `default` (unchanged colors/fonts), `inkblue-windows` (Microsoft YaHei + deep blue #0F4C81, white page, for Windows/PowerPoint delivery), `dark` (near-black page #15171C, brightened primary/secondary/accent for legibility). `new_deck(theme=...)` selects a preset (or a custom dict); calling it with no argument is exactly the legacy behavior.
+- Every palette gains three "dark-surface" role keys — `deep` / `on_deep` / `on_deep_dim` — used by cover, section divider, closing, table header, VS badge and the image title bar. In default and inkblue-windows they equal primary/bg/line, so existing output is unchanged; in dark they keep dark pages readable (page `bg` itself is dark there and can no longer double as the light text color).
+- `set_font`'s font name is now resolved at call time from the active theme (a def-time default argument would have frozen the default theme's font).
+- Theme name is stamped into the deck's core properties (`keywords = ppt-craft-theme:<name>`). `check_pptx.py` picks its palette set by theme — order: `--theme` flag > core-properties marker > `default`; unknown themes skip the palette check with a WARN. The default theme's hex set is identical to v1.2.0's `PALETTE_HEX`, so pre-theme decks validate exactly as before.
+- Verified: inkblue-windows and dark decks (4 slides each) PASS with zero findings under auto-detected themes; forcing `--theme default` on the dark deck produces palette WARNs as designed. Default regression is byte-level: both example decks rebuilt with the new code have slide/chart XML identical to the v1.4.0 build (only core-properties keywords and the chart's embedded-xlsx zip metadata differ), and render spot checks match. pytest grows to 23 (presets complete, default = legacy values, dark applied + marked, YaHei written to `a:ea`, unknown theme raises, checker/theme integration via subprocess).
+- Residual risks: the windows preset's YaHei isn't installed on this Linux box, so its render check used a fallback font (on Windows it renders natively); chart axis tick labels follow renderer defaults (not theme-set), so dark-theme chart pages need a render check for axis-label contrast; theme state is process-global — build one deck fully before switching themes.
+
 ## v1.4.0 — 2026-12-08
 
 Image layouts in `deck_lib.py` (now 13 components), all fed through one cover-crop helper:

@@ -25,26 +25,77 @@ FOOTER_Y = 7.08
 # ---------- 字阶（pt） ----------
 FS_DISPLAY, FS_TITLE, FS_BODY, FS_CAPTION, FS_FOOT = 54, 32, 20, 14, 12
 
-# ---------- 配色（60/30/10，显式 RGB，不用主题色） ----------
-PALETTE = {
-    "bg": RGBColor(0xFA, 0xFA, 0xF7),
-    "ink": RGBColor(0x1A, 0x1A, 0x1A),
-    "primary": RGBColor(0x1B, 0x2A, 0x4A),   # 墨蓝：标题/结构
-    "secondary": RGBColor(0x2E, 0x7D, 0x6B), # 青：辅助系列
-    "accent": RGBColor(0xE8, 0x83, 0x3A),    # 橙：每页最多点两处
-    "gray": RGBColor(0x6B, 0x72, 0x80),
-    "line": RGBColor(0xD8, 0xD8, 0xD2),
-    "card": RGBColor(0xFF, 0xFF, 0xFF),
+# ---------- 配色与主题（60/30/10，显式 RGB，不用 PPT 主题色） ----------
+# 每个 palette 带三个「深色页」角色键：deep（封面/过渡/结尾/表头底色）、
+# on_deep（deep 上的主文字）、on_deep_dim（deep 上的弱文字）。默认主题里三者
+# 分别等于 primary/bg/line，所以组件改用角色键后默认输出与旧版逐色一致；
+# 暗色主题靠这组角色键保证深色页可读（bg 本身是深色，不能再拿来当浅字）。
+def _pal(bg, ink, primary, secondary, accent, gray, line, card,
+         deep, on_deep, on_deep_dim):
+    return {
+        "bg": RGBColor(*bg), "ink": RGBColor(*ink), "primary": RGBColor(*primary),
+        "secondary": RGBColor(*secondary), "accent": RGBColor(*accent),
+        "gray": RGBColor(*gray), "line": RGBColor(*line), "card": RGBColor(*card),
+        "deep": RGBColor(*deep), "on_deep": RGBColor(*on_deep),
+        "on_deep_dim": RGBColor(*on_deep_dim),
+    }
+
+
+THEMES = {
+    # 默认：与 v1.4.0 及之前逐色一致
+    "default": {
+        "palette": _pal((0xFA, 0xFA, 0xF7), (0x1A, 0x1A, 0x1A), (0x1B, 0x2A, 0x4A),
+                        (0x2E, 0x7D, 0x6B), (0xE8, 0x83, 0x3A), (0x6B, 0x72, 0x80),
+                        (0xD8, 0xD8, 0xD2), (0xFF, 0xFF, 0xFF),
+                        (0x1B, 0x2A, 0x4A), (0xFA, 0xFA, 0xF7), (0xD8, 0xD8, 0xD2)),
+        "font_zh": "Noto Sans CJK SC",   # 本机可渲染
+        "font_en": "Calibri",
+    },
+    # 墨蓝 Windows：微软雅黑 + 深蓝主色，给 Windows / PowerPoint 交付用
+    "inkblue-windows": {
+        "palette": _pal((0xFF, 0xFF, 0xFF), (0x1F, 0x23, 0x28), (0x0F, 0x4C, 0x81),
+                        (0x2E, 0x75, 0xB6), (0xED, 0x7D, 0x31), (0x59, 0x59, 0x59),
+                        (0xD0, 0xD7, 0xE3), (0xF2, 0xF5, 0xF9),
+                        (0x0F, 0x4C, 0x81), (0xFF, 0xFF, 0xFF), (0xD0, 0xD7, 0xE3)),
+        "font_zh": "微软雅黑",
+        "font_en": "Calibri",
+    },
+    # 暗色：深底浅字，主色提亮保证在深底上可读
+    "dark": {
+        "palette": _pal((0x15, 0x17, 0x1C), (0xED, 0xEE, 0xF0), (0x8F, 0xB4, 0xDE),
+                        (0x4C, 0xC2, 0xA8), (0xF0, 0x95, 0x4A), (0x9A, 0xA3, 0xAD),
+                        (0x33, 0x38, 0x3F), (0x1E, 0x22, 0x2A),
+                        (0x0C, 0x0E, 0x11), (0xED, 0xEE, 0xF0), (0x8A, 0x91, 0x9C)),
+        "font_zh": "Noto Sans CJK SC",
+        "font_en": "Calibri",
+    },
 }
 
-FONT_ZH = "Noto Sans CJK SC"   # 本机可渲染；交付 Windows 时可换「微软雅黑」
-FONT_EN = "Calibri"
+# 当前主题状态（进程级）：new_deck(theme=...) 切换，组件在调用时读取。
+PALETTE = THEMES["default"]["palette"]
+FONT_ZH = THEMES["default"]["font_zh"]
+FONT_EN = THEMES["default"]["font_en"]
+THEME_NAME = "default"
 
 
-def new_deck():
+def new_deck(theme="default"):
+    """新建 deck 并应用主题。theme 为 THEMES 预设名，或含 palette/font_zh/
+    font_en 的 dict（可带 name）。主题是进程级状态：切主题后把整个 deck 建完
+    再切下一个。无参调用 = default 主题，与历史行为完全一致。
+    主题名写入 core properties 的 keywords（ppt-craft-theme:<名>），
+    check_pptx.py 据此选对应色板做配色校验，不会误报合法主题色。"""
+    global PALETTE, FONT_ZH, FONT_EN, THEME_NAME
+    if isinstance(theme, str):
+        if theme not in THEMES:
+            raise ValueError(f"未知主题 {theme!r}，可选：{sorted(THEMES)}")
+        t, THEME_NAME = THEMES[theme], theme
+    else:
+        t, THEME_NAME = theme, theme.get("name", "custom")
+    PALETTE, FONT_ZH, FONT_EN = t["palette"], t["font_zh"], t["font_en"]
     prs = Presentation()
     prs.slide_width = Inches(SLIDE_W)   # 必须手动设：默认是 4:3
     prs.slide_height = Inches(SLIDE_H)
+    prs.core_properties.keywords = f"ppt-craft-theme:{THEME_NAME}"
     return prs
 
 
@@ -52,8 +103,12 @@ def blank(prs):
     return prs.slides.add_slide(prs.slide_layouts[6])
 
 
-def set_font(run, size=FS_BODY, bold=False, color="ink", name=FONT_ZH):
-    """同时写 a:latin / a:ea / a:cs —— 只写 font.name 时中文不生效。"""
+def set_font(run, size=FS_BODY, bold=False, color="ink", name=None):
+    """同时写 a:latin / a:ea / a:cs —— 只写 font.name 时中文不生效。
+    name=None 时用当前主题的中文字体（不能写 name=FONT_ZH 默认参：
+    默认参在定义时绑定，切主题后不会跟随）。"""
+    if name is None:
+        name = FONT_ZH
     f = run.font
     f.size = Pt(size)
     f.bold = bold
@@ -135,15 +190,15 @@ def header(slide, title, kicker=None):
 
 def cover(prs, title, subtitle, meta=""):
     s = blank(prs)
-    bg_fill(s, "primary")
+    bg_fill(s, "deep")
     rect(s, MARGIN, 2.02, 1.1, 0.1, fill="accent")
     add_text(s, MARGIN, 2.3, CONTENT_W, 1.6,
-             [(title, dict(size=FS_DISPLAY, color="bg", bold=True))])
+             [(title, dict(size=FS_DISPLAY, color="on_deep", bold=True))])
     add_text(s, MARGIN, 3.75, CONTENT_W, 0.6,
-             [(subtitle, dict(size=24, color="bg"))])
+             [(subtitle, dict(size=24, color="on_deep"))])
     if meta:
         add_text(s, MARGIN, 6.6, CONTENT_W, 0.4,
-                 [(meta, dict(size=FS_CAPTION, color="line"))])
+                 [(meta, dict(size=FS_CAPTION, color="on_deep_dim"))])
     return s
 
 
@@ -269,20 +324,20 @@ def big_number(prs, title, number, unit, desc, page_no, total, kicker=None):
 def section_divider(prs, number, title, subtitle="", page_no=None, total=None):
     """章节过渡页：深色底 + 大号章节号 + 章节标题。与封面/结尾同为深色页，不带页眉。"""
     s = blank(prs)
-    bg_fill(s, "primary")
+    bg_fill(s, "deep")
     add_text(s, MARGIN, 1.55, 3.6, 1.9,
              [(f"{number:02d}", dict(size=110, color="accent", bold=True))])
     rect(s, MARGIN + 0.05, 3.62, 1.1, 0.1, fill="accent")
     add_text(s, MARGIN, 3.95, CONTENT_W, 1.1,
-             [(title, dict(size=FS_DISPLAY, color="bg", bold=True))])
+             [(title, dict(size=FS_DISPLAY, color="on_deep", bold=True))])
     if subtitle:
         add_text(s, MARGIN, 5.15, CONTENT_W, 0.55,
-                 [(subtitle, dict(size=20, color="line"))])
+                 [(subtitle, dict(size=20, color="on_deep_dim"))])
     add_text(s, MARGIN, 6.6, CONTENT_W, 0.4,
-             [(f"SECTION {number:02d}", dict(size=FS_CAPTION, color="line"))])
+             [(f"SECTION {number:02d}", dict(size=FS_CAPTION, color="on_deep_dim"))])
     if page_no and total:
         add_text(s, SLIDE_W - MARGIN - 1.0, FOOTER_Y, 1.0, 0.3,
-                 [(f"{page_no} / {total}", dict(size=FS_FOOT, color="line"))],
+                 [(f"{page_no} / {total}", dict(size=FS_FOOT, color="on_deep_dim"))],
                  align=PP_ALIGN.RIGHT)
     return s
 
@@ -331,7 +386,7 @@ def table_page(prs, title, headers, rows, page_no, total, kicker=None,
         set_font(r, size=size, color=color, bold=bold)
 
     for j, h in enumerate(headers):
-        fill_cell(table.cell(0, j), h, FS_CAPTION + 2, "bg", True, "primary")
+        fill_cell(table.cell(0, j), h, FS_CAPTION + 2, "on_deep", True, "deep")
     for i, row in enumerate(rows):
         band = "card" if i % 2 == 0 else "bg"
         for j, val in enumerate(row):
@@ -367,7 +422,7 @@ def vs_page(prs, title, left, right, page_no, total, kicker=None):
     cx, cy = SLIDE_W / 2 - d / 2, y + h / 2 - d / 2
     circ = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx), Inches(cy), Inches(d), Inches(d))
     circ.fill.solid()
-    circ.fill.fore_color.rgb = PALETTE["primary"]
+    circ.fill.fore_color.rgb = PALETTE["deep"]
     circ.line.color.rgb = PALETTE["bg"]
     circ.line.width = Pt(2.25)
     circ.shadow.inherit = False
@@ -377,7 +432,7 @@ def vs_page(prs, title, left, right, page_no, total, kicker=None):
     p.alignment = PP_ALIGN.CENTER
     r = p.add_run()
     r.text = "VS"
-    set_font(r, size=20, color="bg", bold=True)
+    set_font(r, size=20, color="on_deep", bold=True)
     footer(s, page_no, total)
     return s
 
@@ -423,16 +478,16 @@ def image_full(prs, image, title, caption="", page_no=None, total=None):
     s = blank(prs)
     add_image_cover(s, image, 0, 0, SLIDE_W, SLIDE_H)
     bar_h = 1.30
-    bar = rect(s, 0, SLIDE_H - bar_h, SLIDE_W, bar_h, fill="primary")
+    bar = rect(s, 0, SLIDE_H - bar_h, SLIDE_W, bar_h, fill="deep")
     _set_fill_alpha(bar, 78)
     add_text(s, MARGIN, SLIDE_H - bar_h + 0.16, CONTENT_W - 1.3, 0.62,
-             [(title, dict(size=28, color="bg", bold=True))])
+             [(title, dict(size=28, color="on_deep", bold=True))])
     if caption:
         add_text(s, MARGIN, SLIDE_H - bar_h + 0.80, CONTENT_W - 1.3, 0.4,
-                 [(caption, dict(size=FS_CAPTION, color="line"))])
+                 [(caption, dict(size=FS_CAPTION, color="on_deep_dim"))])
     if page_no and total:
         add_text(s, SLIDE_W - MARGIN - 1.0, SLIDE_H - 0.52, 1.0, 0.3,
-                 [(f"{page_no} / {total}", dict(size=FS_FOOT, color="line"))],
+                 [(f"{page_no} / {total}", dict(size=FS_FOOT, color="on_deep_dim"))],
                  align=PP_ALIGN.RIGHT)
     return s
 
@@ -497,12 +552,12 @@ def gallery4(prs, title, items, page_no, total, kicker=None):
 
 def closing(prs, line1, line2, meta=""):
     s = blank(prs)
-    bg_fill(s, "primary")
+    bg_fill(s, "deep")
     add_text(s, MARGIN, 2.6, CONTENT_W, 1.2,
-             [(line1, dict(size=44, color="bg", bold=True))], align=PP_ALIGN.CENTER)
+             [(line1, dict(size=44, color="on_deep", bold=True))], align=PP_ALIGN.CENTER)
     add_text(s, MARGIN, 3.9, CONTENT_W, 0.7,
-             [(line2, dict(size=22, color="line"))], align=PP_ALIGN.CENTER)
+             [(line2, dict(size=22, color="on_deep_dim"))], align=PP_ALIGN.CENTER)
     if meta:
         add_text(s, MARGIN, 6.6, CONTENT_W, 0.4,
-                 [(meta, dict(size=FS_CAPTION, color="line"))], align=PP_ALIGN.CENTER)
+                 [(meta, dict(size=FS_CAPTION, color="on_deep_dim"))], align=PP_ALIGN.CENTER)
     return s

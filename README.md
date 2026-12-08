@@ -98,7 +98,7 @@ Full spec: [references/design-spec.md](references/design-spec.md).
 - No animations or transitions (python-pptx doesn't support them).
 - LibreOffice rendering differs slightly from PowerPoint; do a final check in PowerPoint before important deliveries.
 - The overflow check is a heuristic estimate — it complements, not replaces, visual inspection.
-- Default CJK font in `deck_lib.py` is `Noto Sans CJK SC`; change the constant to e.g. Microsoft YaHei when delivering to Windows users.
+- CJK font and palette are theme-driven: `new_deck(theme="inkblue-windows")` switches to Microsoft YaHei + deep blue for Windows delivery, `theme="dark"` gives a dark deck; the no-arg default is unchanged from earlier versions.
 
 ## License
 

@@ -15,6 +15,13 @@ from pptx.oxml.ns import qn
 import deck_lib as dl
 
 
+@pytest.fixture(autouse=True)
+def _reset_theme():
+    """主题是进程级状态：每个用例后复位 default，避免污染后续用例。"""
+    yield
+    dl.new_deck()
+
+
 def test_set_font_writes_ea_and_latin():
     prs = dl.new_deck()
     s = dl.blank(prs)
@@ -112,6 +119,75 @@ def test_image_layouts_build(tmp_path):
     pics = [sh for sl in prs.slides for sh in sl.shapes
             if sh.shape_type == 13]  # PICTURE
     assert len(pics) == 1 + 1 + 1 + 4
+
+
+# ---------- 主题（v1.5.0） ----------
+
+def test_theme_presets_exist():
+    for name in ("default", "inkblue-windows", "dark"):
+        assert name in dl.THEMES
+        t = dl.THEMES[name]
+        for key in ("bg", "ink", "primary", "secondary", "accent", "gray",
+                    "line", "card", "deep", "on_deep", "on_deep_dim"):
+            assert key in t["palette"]
+        assert t["font_zh"] and t["font_en"]
+
+
+def test_default_theme_is_legacy_behavior():
+    prs = dl.new_deck()   # 无参 = default
+    assert dl.THEME_NAME == "default"
+    assert str(dl.PALETTE["primary"]) == "1B2A4A"
+    assert str(dl.PALETTE["bg"]) == "FAFAF7"
+    assert dl.FONT_ZH == "Noto Sans CJK SC"
+    s = dl.cover(prs, "标题", "副题")
+    bg = s.shapes[0]
+    assert str(bg.fill.fore_color.rgb) == "1B2A4A"   # 封面底 = deep = 原 primary
+    assert "ppt-craft-theme:default" in (prs.core_properties.keywords or "")
+
+
+def test_dark_theme_applies_and_marks():
+    prs = dl.new_deck(theme="dark")
+    assert dl.THEME_NAME == "dark"
+    assert str(dl.PALETTE["bg"]) == "15171C"
+    s = dl.cover(prs, "标题", "副题")
+    assert str(s.shapes[0].fill.fore_color.rgb) == "0C0E11"   # deep
+    title_run = s.shapes[2].text_frame.paragraphs[0].runs[0]
+    assert str(title_run.font.color.rgb) == "EDEEF0"          # on_deep
+    assert "ppt-craft-theme:dark" in (prs.core_properties.keywords or "")
+
+
+def test_windows_theme_font_written_to_ea():
+    prs = dl.new_deck(theme="inkblue-windows")
+    assert dl.FONT_ZH == "微软雅黑"
+    s = dl.blank(prs)
+    box = dl.add_text(s, 0.5, 0.5, 5, 1, [("中文测试", dict(size=20))])
+    run = box.text_frame.paragraphs[0].runs[0]
+    ea = run._r.find(qn("a:rPr")).find(qn("a:ea"))
+    assert ea.get("typeface") == "微软雅黑"
+
+
+def test_unknown_theme_raises():
+    with pytest.raises(ValueError):
+        dl.new_deck(theme="no-such-theme")
+
+
+def test_checker_respects_deck_theme(tmp_path):
+    """暗色 deck 用自身主题校验零配色误报；强行按 default 校验应报调色板外。"""
+    import subprocess
+    prs = dl.new_deck(theme="dark")
+    dl.cover(prs, "标题", "副题")
+    dl.cards3(prs, "标题", [("卡", "大", "说明")] * 3, 1, 1)
+    p = tmp_path / "dark.pptx"
+    prs.save(str(p))
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    r1 = subprocess.run([sys.executable, checker, str(p)],
+                        capture_output=True, text=True)
+    assert r1.returncode == 0 and "调色板外" not in r1.stdout
+    assert "主题: dark" in r1.stdout
+    r2 = subprocess.run([sys.executable, checker, str(p), "--theme", "default"],
+                        capture_output=True, text=True)
+    assert "调色板外" in r2.stdout
 
 
 def test_table_page_creates_native_table():

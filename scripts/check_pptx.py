@@ -8,8 +8,10 @@
 字号规则（v1.2.0）：任一 run 显式字号 < 12pt → FAIL（脚注下限）；
 正文型段落（总字数 ≥ 40）最大 run 字号 < 18pt → WARN（正文下限）。
 未显式设字号的 run（继承主题）跳过，不误报。
-配色规则：填充/线条/字体/表格单元格/图表系列的实色 RGB 必须落在 PALETTE 内
-（与 deck_lib.PALETTE 同步，改色板时两处一起改），超出 → WARN。
+配色规则：填充/线条/字体/表格单元格/图表系列的实色 RGB 必须落在该 deck
+主题的色板内（THEME_HEX 与 deck_lib.THEMES 同步，改色板时两处一起改），超出 → WARN。
+主题判定顺序：--theme 参数 > deck core properties 里的 ppt-craft-theme:<名>
+标记（deck_lib.new_deck 写入）> default。未知主题跳过配色检查并给一条 WARN。
 图片规则：图片形状的 blob 为空或 Pillow 解码失败 → FAIL；图片占位符未填充 → FAIL。
 溢出为启发式估算（按字宽≈字号、CJK 全宽计），抓明显塞爆，最终以渲染目检为准。
 """
@@ -26,16 +28,23 @@ FONT_FLOOR_PT = 12     # 脚注下限：低于此值 FAIL
 BODY_MIN_PT = 18       # 正文下限：正文型段落低于此值 WARN
 BODY_MIN_CHARS = 40    # 判定「正文型段落」的最小字数
 
-# 与 deck_lib.PALETTE 同步（十六进制大写）
-PALETTE_HEX = {
-    "FAFAF7",  # bg
-    "1A1A1A",  # ink
-    "1B2A4A",  # primary
-    "2E7D6B",  # secondary
-    "E8833A",  # accent
-    "6B7280",  # gray
-    "D8D8D2",  # line
-    "FFFFFF",  # card
+# 与 deck_lib.THEMES 各预设的 palette 同步（十六进制大写）。
+# default 集与 v1.2.0 的 PALETTE_HEX 逐一相同（deep/on_deep/on_deep_dim 与
+# primary/bg/line 同值，去重后不变），旧 deck 校验结果不受影响。
+THEME_HEX = {
+    "default": {
+        "FAFAF7", "1A1A1A", "1B2A4A", "2E7D6B",
+        "E8833A", "6B7280", "D8D8D2", "FFFFFF",
+    },
+    "inkblue-windows": {
+        "FFFFFF", "1F2328", "0F4C81", "2E75B6",
+        "ED7D31", "595959", "D0D7E3", "F2F5F9",
+    },
+    "dark": {
+        "15171C", "EDEEF0", "8FB4DE", "4CC2A8",
+        "F0954A", "9AA3AD", "33383F", "1E222A",
+        "0C0E11", "8A919C",
+    },
 }
 
 
@@ -110,16 +119,16 @@ def check_text_frame(tf, page, fails, warns, where=""):
                 f"低于正文下限 {BODY_MIN_PT}pt{where}")
 
 
-def collect_colors(shape, page, warns, seen):
-    """递归收集形状的填充/线条/字体实色，调色板外 → WARN（按页+色去重）。"""
+def collect_colors(shape, page, warns, seen, palette_hex):
+    """递归收集形状的填充/线条/字体实色，主题色板外 → WARN（按页+色去重）。"""
     def note(hexv, what):
-        if hexv and hexv not in PALETTE_HEX and (page, hexv) not in seen:
+        if hexv and hexv not in palette_hex and (page, hexv) not in seen:
             seen.add((page, hexv))
             warns.append(f"p{page}: 调色板外颜色 #{hexv}（{what}）")
 
     if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
         for sub in shape.shapes:
-            collect_colors(sub, page, warns, seen)
+            collect_colors(sub, page, warns, seen, palette_hex)
         return
     try:
         if shape.fill is not None and shape.fill.type is not None and int(shape.fill.type) == 1:
@@ -178,13 +187,32 @@ def check_picture(shape, page, fails):
             fails.append(f"p{page}: 图片占位符未填充（id {shape.shape_id}）")
 
 
+def detect_theme(prs):
+    """从 core properties 的 keywords 里读 deck_lib 写入的主题标记。"""
+    kw = prs.core_properties.keywords or ""
+    for token in kw.replace(",", " ").split():
+        if token.startswith("ppt-craft-theme:"):
+            return token.split(":", 1)[1]
+    return None
+
+
 def main():
     path = sys.argv[1]
     expect = None
     if "--expect-pages" in sys.argv:
         expect = int(sys.argv[sys.argv.index("--expect-pages") + 1])
+    theme_arg = None
+    if "--theme" in sys.argv:
+        theme_arg = sys.argv[sys.argv.index("--theme") + 1]
     prs = Presentation(path)
     fails, warns = [], []
+
+    detected = detect_theme(prs)
+    theme = theme_arg or detected or "default"
+    theme_src = "--theme 参数" if theme_arg else ("core properties" if detected else "默认")
+    palette_hex = THEME_HEX.get(theme)
+    if palette_hex is None:
+        warns.append(f"未知主题「{theme}」，配色检查已跳过（其余检查照常）")
 
     n = len(prs.slides._sldIdLst)
     if expect and n != expect:
@@ -207,7 +235,8 @@ def main():
                         fails.append(f"p{i}: 形状越界 ({shape.shape_id})")
             except Exception:
                 pass
-            collect_colors(shape, i, warns, color_seen)
+            if palette_hex is not None:
+                collect_colors(shape, i, warns, color_seen, palette_hex)
             check_picture(shape, i, fails)
             if getattr(shape, "has_table", False) and shape.has_table:
                 for row in shape.table.rows:
@@ -223,6 +252,7 @@ def main():
 
     print(f"文件: {path}")
     print(f"页数: {n} | 画布: {prs.slide_width / 914400:.3f} x {prs.slide_height / 914400:.3f} in")
+    print(f"主题: {theme}（来源：{theme_src}）")
     for w in warns:
         print("WARN:", w)
     for f in fails:

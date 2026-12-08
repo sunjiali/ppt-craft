@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.4.0
+version: 1.5.0
 license: MIT
 ---
 
@@ -67,13 +67,20 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 - 中文字体必须走 `deck_lib.set_font()`（同时写 `a:latin` 与 `a:ea` 东亚字体节点，
   只写 `font.name` 中文不生效——见 pitfalls 第 1 条）。
 - 图表用原生图表（`add_chart`），不许用矩形拼假图表、不许截图贴图冒充。
+- 主题：`new_deck(theme=...)` 选预设——`default`（默认，墨蓝+Noto Sans CJK）/
+  `inkblue-windows`（微软雅黑+深蓝，给 Windows 交付）/`dark`（深底浅字）。
+  主题 = 一组配色 + 中英文字体，组件全部从主题取色取字体；无参调用与旧版
+  行为逐色一致。主题是进程级状态：一个 deck 建完再切下一个。主题名会写进
+  deck 的 core properties（`ppt-craft-theme:<名>`），校验器据此选色板。
 
 ### 5. 验证（两道门，缺一不可）
 1. **结构校验**：跑 `scripts/check_pptx.py <file.pptx>`——查页数、画布尺寸与
    16:9 比例、占位符残留文本（Click to add…/单击此处…）、形状越界、文本框
    估算溢出、东亚字体缺失、字号下限（任一 run <12pt FAIL；正文型段落
-   ≥40 字且最大字号 <18pt WARN）、调色板外颜色（实色 RGB 不在 PALETTE 内
-   WARN）、图片完整性（blob 损坏/占位符未填充 FAIL）。FAIL 不许交付。
+   ≥40 字且最大字号 <18pt WARN）、调色板外颜色（实色 RGB 不在该 deck
+   主题色板内 WARN；主题判定顺序 `--theme` 参数 > core properties 标记 >
+   default，未知主题跳过配色检查并 WARN）、图片完整性（blob 损坏/占位符
+   未填充 FAIL）。FAIL 不许交付。
 2. **渲染目检**：LibreOffice 无头转 PNG 逐页看（命令见下），重点看文字截断、
    对齐漂移、图表标签重叠。脚本查不出「难看」，眼睛必须过一遍。
 
@@ -111,9 +118,9 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/routes.md` — 六条路线对比表与选型依据（带来源）
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
-- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、页脚）
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、页脚）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、13 种版式可生成、原生表格、图片 cover-crop 数学）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、13 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动）
