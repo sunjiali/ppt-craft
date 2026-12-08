@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.10.0 — 2026-12-08
+
+Design-system upgrades from the v1.9.0 research (`references/design-research.md`):
+
+- `deck_lib.cover_hero(prs, title, subtitle, meta)` — keynote-style cover
+  variant: title steps 72 / 66 / 60 pt by length (≤12 / ≤18 / longer chars),
+  subtitle demoted to a quiet 22 pt line, nothing else on the page. The
+  regular `cover` is untouched; hero is for short titles that can carry a
+  page alone.
+- `section_divider(..., sections=N)` — optional chapter progress dots in the
+  footer row (current chapter in accent, the rest dimmed, `SECTION NN` label
+  shifted right of the dots). `sections` ≤ 8; omitting it produces output
+  identical to before.
+- `check_pptx.py` title-line check: a content page's title (identified by the
+  locked header position, ≥28 pt) estimated at more than 2 lines now WARNs —
+  the checkable form of the consulting action-title rule and Duarte's
+  three-second test. WARN only; length is ultimately a content call.
+- `references/design-spec.md` gains the checkable formulations of
+  one-idea-per-slide / action titles / whitespace ratios, the cover-hero and
+  progress-dot specs, the hero size tier's place outside the body type scale,
+  and the chart read-out rule (first annotation says what to look at).
+
+Verified: a 5-slide validation deck (hero cover, two progress dividers,
+bullets, closing) PASSes with no title WARN; dividers render with the correct
+dot highlighted on each chapter. Regression is byte-level: both example decks
+rebuilt with the new code have slide and chart XML identical to the v1.9.0
+builds (the only differing part is the chart's embedded-xlsx zip metadata,
+the known benign diff), and the checker reports zero WARNs on both — the new
+title check does not misfire on real decks. pytest 34 → 37 (hero size tiers,
+progress dots + guard + no-dots regression, long-title WARN via subprocess).
+
 ## v1.9.0 — 2026-12-08
 
 Research-driven layouts. A six-direction design study (Duarte, Presentation Zen,

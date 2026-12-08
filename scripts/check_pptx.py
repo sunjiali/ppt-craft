@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失 /
-字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/ 备注覆盖（v1.7.0）。
+字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/ 备注覆盖（v1.7.0）/
+标题行数（v1.10.0：内容页标题估算 >2 行 WARN）。
 
 用法：check_pptx.py <file.pptx> [--expect-pages N]
 退出码：0 = PASS（可含 WARN），1 = FAIL。
@@ -228,6 +229,49 @@ def check_transition(slide, page, fails):
         fails.append(f"p{page}: 转场 dur={dur!r} 不是正整数毫秒")
 
 
+def check_title_lines(slide, page, warns):
+    """标题行数检查（v1.10.0）：内容页标题估算 >2 行 → WARN。
+
+    依据：咨询风 action title 上限两行（genppt/McKinsey 拆解），且 Duarte
+    「三秒测试」下两行以上的标题读不完。标题的识别是版式启发式：位于页面
+    顶部带（top ≤0.85"）、靠左（left ≤2.2"）、最大字号 ≥28pt 的文本框里
+    最靠上的一个——正好覆盖 header() 的锁定位置，又避开封面（top 2.3"）、
+    章节页与大数字（top ≥1.5"）的大字元素。行数估算与 est_overflow 同口径
+    （CJK 全宽、拉丁 0.55 倍字号宽）。只 WARN 不 FAIL：标题长短最终是
+    内容判断，机器只负责把可疑的挑出来。
+    """
+    cands = []
+    for shape in slide.shapes:
+        if not getattr(shape, "has_text_frame", False):
+            continue
+        if shape.top is None or shape.left is None:
+            continue
+        if shape.top > int(0.85 * 914400) or shape.left > int(2.2 * 914400):
+            continue
+        sizes = [r.font.size.pt for p in shape.text_frame.paragraphs
+                 for r in p.runs if r.font.size]
+        if sizes and max(sizes) >= 28:
+            cands.append(shape)
+    if not cands:
+        return
+    shape = min(cands, key=lambda sh: sh.top)
+    w_in = shape.width / 914400 - 0.2
+    if w_in <= 0:
+        return
+    lines = 0
+    for p in shape.text_frame.paragraphs:
+        eff_w = 0.0
+        for r in p.runs:
+            sz = r.font.size.pt if r.font.size else 18
+            cw = sz / 72.0
+            eff_w += sum(cw if has_cjk(ch) else cw * 0.55 for ch in r.text)
+        if eff_w:
+            lines += max(1, math.ceil(eff_w / w_in))
+    if lines > 2:
+        warns.append(f"p{page}: 标题估算 {lines} 行 > 2 行"
+                     "（action title 应 ≤2 行，三秒读不完的标题不是结论句）")
+
+
 def detect_theme(prs):
     """从 core properties 的 keywords 里读 deck_lib 写入的主题标记。"""
     kw = prs.core_properties.keywords or ""
@@ -267,6 +311,7 @@ def main():
     color_seen = set()
     for i, slide in enumerate(prs.slides, 1):
         check_transition(slide, i, fails)
+        check_title_lines(slide, i, warns)
         for shape in slide.shapes:
             # 越界
             try:

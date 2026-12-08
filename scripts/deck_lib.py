@@ -202,6 +202,28 @@ def cover(prs, title, subtitle, meta=""):
     return s
 
 
+def cover_hero(prs, title, subtitle, meta=""):
+    """封面 hero 变体：66–72 pt 超大标题 + 更大留白（keynote / 2026 大字趋势）。
+
+    与 cover 的区别只在字号与留白：标题按长度分档（≤12 字 72 pt、
+    ≤18 字 66 pt、更长 60 pt），副题降为弱色 22 pt、位置下移，整页只剩
+    「大标题 + 一句副题」。标题更长或需要信息量时用普通 cover，不要硬套 hero。
+    """
+    s = blank(prs)
+    bg_fill(s, "deep")
+    rect(s, MARGIN, 1.5, 1.1, 0.1, fill="accent")
+    size = 72 if len(title) <= 12 else (66 if len(title) <= 18 else 60)
+    add_text(s, MARGIN, 1.85, CONTENT_W, 2.4,
+             [(title, dict(size=size, color="on_deep", bold=True))],
+             line_spacing=1.1)
+    add_text(s, MARGIN, 4.5, CONTENT_W, 0.55,
+             [(subtitle, dict(size=22, color="on_deep_dim"))])
+    if meta:
+        add_text(s, MARGIN, 6.6, CONTENT_W, 0.4,
+                 [(meta, dict(size=FS_CAPTION, color="on_deep_dim"))])
+    return s
+
+
 def toc(prs, items, page_no, total, title="目录"):
     s = blank(prs)
     bg_fill(s)
@@ -321,8 +343,16 @@ def big_number(prs, title, number, unit, desc, page_no, total, kicker=None):
     return s
 
 
-def section_divider(prs, number, title, subtitle="", page_no=None, total=None):
-    """章节过渡页：深色底 + 大号章节号 + 章节标题。与封面/结尾同为深色页，不带页眉。"""
+def section_divider(prs, number, title, subtitle="", page_no=None, total=None,
+                    sections=None):
+    """章节过渡页：深色底 + 大号章节号 + 章节标题。与封面/结尾同为深色页，不带页眉。
+
+    sections（全 deck 章节总数，≤8）给出时，页脚行加一排进度圆点：
+    当前章强调色实心、其余弱色——给听众「走到哪了」的位置信号。
+    不传 sections 时输出与旧版完全一致。
+    """
+    if sections is not None:
+        assert 1 <= number <= sections <= 8, "sections 须满足 1 ≤ number ≤ sections ≤ 8"
     s = blank(prs)
     bg_fill(s, "deep")
     add_text(s, MARGIN, 1.55, 3.6, 1.9,
@@ -333,7 +363,18 @@ def section_divider(prs, number, title, subtitle="", page_no=None, total=None):
     if subtitle:
         add_text(s, MARGIN, 5.15, CONTENT_W, 0.55,
                  [(subtitle, dict(size=20, color="on_deep_dim"))])
-    add_text(s, MARGIN, 6.6, CONTENT_W, 0.4,
+    label_x = MARGIN
+    if sections:
+        d, gap = 0.14, 0.34
+        for i in range(sections):
+            dot = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(MARGIN + i * gap),
+                                     Inches(6.68), Inches(d), Inches(d))
+            dot.fill.solid()
+            dot.fill.fore_color.rgb = PALETTE["accent" if i == number - 1 else "on_deep_dim"]
+            dot.line.fill.background()
+            dot.shadow.inherit = False
+        label_x = MARGIN + sections * gap + 0.25
+    add_text(s, label_x, 6.6, CONTENT_W - (label_x - MARGIN), 0.4,
              [(f"SECTION {number:02d}", dict(size=FS_CAPTION, color="on_deep_dim"))])
     if page_no and total:
         add_text(s, SLIDE_W - MARGIN - 1.0, FOOTER_Y, 1.0, 0.3,

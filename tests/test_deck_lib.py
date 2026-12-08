@@ -343,6 +343,61 @@ def test_kpi_band_modes_and_guards():
                     points=[("a", "b")] * 3)              # 组合模式要点超限
 
 
+# ---------- 设计系统升级（v1.10.0） ----------
+
+def test_cover_hero_title_size_tiers():
+    prs = dl.new_deck()
+    s = dl.cover_hero(prs, "少即是多", "一句副题")
+    box = [sh for sh in s.shapes if sh.has_text_frame
+           and "少即是多" in sh.text_frame.text][0]
+    assert box.text_frame.paragraphs[0].runs[0].font.size.pt == 72
+    s2 = dl.cover_hero(prs, "这是一个十三字的封面标题啊", "副题")
+    box2 = [sh for sh in s2.shapes if sh.has_text_frame
+            and "十三字" in sh.text_frame.text][0]
+    assert box2.text_frame.paragraphs[0].runs[0].font.size.pt == 66
+
+
+def test_section_divider_progress_dots():
+    from pptx.enum.shapes import MSO_SHAPE_TYPE as _ST
+    prs = dl.new_deck()
+    s = dl.section_divider(prs, 2, "章节", "", 3, 9, sections=4)
+    dots = [sh for sh in s.shapes if sh.shape_type == _ST.AUTO_SHAPE
+            and sh.width == sh.height and abs(sh.width - Inches(0.14)) < 1000]
+    assert len(dots) == 4
+    fills = [str(sh.fill.fore_color.rgb) for sh in
+             sorted(dots, key=lambda sh: sh.left)]
+    assert fills[1] == str(dl.PALETTE["accent"])       # 当前章高亮
+    assert fills[0] == str(dl.PALETTE["on_deep_dim"])  # 其余弱色
+    s2 = dl.section_divider(prs, 1, "章节", "", 1, 9)  # 不传 sections：无圆点
+    dots2 = [sh for sh in s2.shapes if sh.shape_type == _ST.AUTO_SHAPE
+             and abs(sh.width - Inches(0.14)) < 1000]
+    assert dots2 == []
+    with pytest.raises(AssertionError):
+        dl.section_divider(prs, 5, "章节", sections=4)
+
+
+def test_checker_warns_long_title(tmp_path):
+    """60 字标题在 32pt 下必然超过两行 → 校验器 WARN；正常标题不 WARN。"""
+    import subprocess
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    prs = dl.new_deck()
+    dl.bullets(prs, "这是一个被故意写得很长的结论句标题用来验证标题行数检查" * 2,
+               [("小标题", "正文")], 1, 1)
+    p = tmp_path / "long.pptx"
+    prs.save(str(p))
+    r = subprocess.run([sys.executable, checker, str(p)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and "标题估算" in r.stdout
+    prs2 = dl.new_deck()
+    dl.bullets(prs2, "短标题说明问题", [("小标题", "正文")], 1, 1)
+    p2 = tmp_path / "short.pptx"
+    prs2.save(str(p2))
+    r2 = subprocess.run([sys.executable, checker, str(p2)],
+                        capture_output=True, text=True)
+    assert "标题估算" not in r2.stdout
+
+
 def test_table_page_creates_native_table():
     prs = dl.new_deck()
     s = dl.table_page(prs, "标题", ["列一", "列二"], [["甲", "乙"], ["丙", "丁"]], 1, 1)

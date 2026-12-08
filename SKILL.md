@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.9.0
+version: 1.10.0
 license: MIT
 ---
 
@@ -47,13 +47,18 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 - 数据来源：图表数据从哪来——数字必须有出处，不许编造。
 
 ### 2. 大纲先行（先文字，后版式）
-先写纯文字大纲：每页一行 = **结论句标题**（不是话题词，是完整判断句，
-如「内存带宽而非容量决定大模型推理上限」）+ 3 个以内支撑点。
+先写全篇的 **Big Idea 一句**（Duarte：完整句，说清主张与利害，封面副题
+默认承载它），再写纯文字大纲：每页一行 = **结论句标题**（不是话题词，
+是完整判断句，如「内存带宽而非容量决定大模型推理上限」）+ 3 个以内支撑点。
 标题写不出结论句，说明这页没想清楚，先改大纲不要开工渲染。
+融资类 deck 按 Sequoia 十问排大纲（purpose 一句 → 问题 → 方案 → why now →
+市场潜力（自下而上）→ 竞争与替代 → 商业模式 → 团队 → 财务 → 愿景），
+出处与逐条对应见 `references/design-research.md` §3。
 
 ### 3. 版式选型
 从 `scripts/deck_lib.py` 的版式组件里选，每页只用一种主版式：
-封面 / 目录 / 章节过渡 / 左文右图 / 上标题下三卡 / 原生表格页 / 对比页 /
+封面（另有 cover_hero 大字变体，标题 ≤18 字、只要一句副题时用）/ 目录 /
+章节过渡（可带 sections 章节进度圆点）/ 左文右图 / 上标题下三卡 / 原生表格页 / 对比页 /
 图表页（原生图表+右侧注解）/ 大数字页 / 全幅图片页 / 图文侧栏页 / 四宫格图页 /
 时间线页 / 大引言页 / KPI 指标带页 / 结尾页。图片一律走 `add_image_cover`
 裁剪填充，不许拉伸贴图。
@@ -93,7 +98,9 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    default，未知主题跳过配色检查并 WARN）、图片完整性（blob 损坏/占位符
    未填充 FAIL）、转场结构（有 `p:transition` 时验位置序、子元素合法性与
    spd/dur/dir 枚举，非法 FAIL；无转场不报错）、备注覆盖（统计有备注页数，
-   未全覆盖 WARN 不 FAIL，覆盖率单独打印）。FAIL 不许交付。
+   未全覆盖 WARN 不 FAIL，覆盖率单独打印）、标题行数（内容页标题估算
+   >2 行 WARN——action title 上限两行，见 design-spec 可检查化口径）。
+   FAIL 不许交付。
 2. **渲染目检**：LibreOffice 无头转 PNG 逐页看（命令见下），重点看文字截断、
    对齐漂移、图表标签重叠。脚本查不出「难看」，眼睛必须过一遍。
 
@@ -139,4 +146,4 @@ cd ~/workspace/custom-skills/ppt-craft
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN）
