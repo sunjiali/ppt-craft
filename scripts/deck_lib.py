@@ -550,6 +550,124 @@ def gallery4(prs, title, items, page_no, total, kicker=None):
     return s
 
 
+# ---------- 叙事版式（v1.9.0，调研驱动） ----------
+
+def timeline_page(prs, title, events, page_no, total, kicker=None):
+    """时间线页：横向轴 + 节点圆点，日期在轴上方、事件名与说明在轴下方。
+
+    events = [(日期, 事件名, 一句说明), ...]，2–6 个节点等距分布。
+    版式取舍：日期统一放轴上方成行（咨询式时间线的常见排法），避免上下交错
+    时标签与页眉标题的碰撞；节点 ≤6 是硬上限，再多拆页或转表格。
+    规范见 design-spec「版式规范：叙事版式」。
+    """
+    n = len(events)
+    assert 2 <= n <= 6, "timeline_page 节点数须在 2–6 之间"
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    axis_y = 3.05
+    x0, x1 = MARGIN + 0.6, SLIDE_W - MARGIN - 0.6
+    rect(s, x0, axis_y - 0.022, x1 - x0, 0.045, fill="line")
+    step = (x1 - x0) / (n - 1)
+    label_w = min(step * 0.92, 3.4)
+    d = 0.22
+    for i, (date, head, desc) in enumerate(events):
+        cx = x0 + i * step
+        lx = min(max(cx - label_w / 2, MARGIN), SLIDE_W - MARGIN - label_w)
+        add_text(s, lx, axis_y - 0.62, label_w, 0.42,
+                 [(date, dict(size=18, color="accent", bold=True))],
+                 align=PP_ALIGN.CENTER)
+        dot = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx - d / 2),
+                                 Inches(axis_y - d / 2), Inches(d), Inches(d))
+        dot.fill.solid()
+        dot.fill.fore_color.rgb = PALETTE["accent"]
+        dot.line.color.rgb = PALETTE["bg"]
+        dot.line.width = Pt(2)
+        dot.shadow.inherit = False
+        rect(s, cx - 0.015, axis_y + d / 2, 0.03, 0.28, fill="line")
+        add_text(s, lx, axis_y + 0.52, label_w, 0.4,
+                 [(head, dict(size=18, color="ink", bold=True))],
+                 align=PP_ALIGN.CENTER)
+        add_text(s, lx, axis_y + 0.95, label_w, 1.05,
+                 [(desc, dict(size=FS_CAPTION, color="gray"))],
+                 align=PP_ALIGN.CENTER, line_spacing=1.25)
+    footer(s, page_no, total)
+    return s
+
+
+def quote_page(prs, quote, attribution="", page_no=None, total=None, dark=True):
+    """大引言页：一句引文占满一页（keynote 风，一页一事）。
+
+    深底（deep）+ 40 pt 引文 + 强调色大引号；引文 >60 字自动降到 32 pt、
+    >100 字降到 28 pt——再长就不是引言页了，调用方应改用正文页。
+    dark=False 时用浅底深字。适合客户原话、核心结论句、章节扉页。
+    """
+    s = blank(prs)
+    bg_fill(s, "deep" if dark else "bg")
+    main = "on_deep" if dark else "ink"
+    dim = "on_deep_dim" if dark else "gray"
+    size = 40 if len(quote) <= 60 else (32 if len(quote) <= 100 else 28)
+    add_text(s, MARGIN, 0.95, 1.2, 1.5,
+             [("“", dict(size=72, color="accent", bold=True))])
+    add_text(s, MARGIN, 2.15, CONTENT_W, 2.6,
+             [(quote, dict(size=size, color=main, bold=True))], line_spacing=1.3)
+    if attribution:
+        rect(s, MARGIN + 0.02, 5.28, 0.55, 0.07, fill="accent")
+        add_text(s, MARGIN, 5.52, CONTENT_W, 0.45,
+                 [(attribution, dict(size=16, color=dim))])
+    if page_no and total:
+        add_text(s, SLIDE_W - MARGIN - 1.0, FOOTER_Y, 1.0, 0.3,
+                 [(f"{page_no} / {total}", dict(size=FS_FOOT, color=dim))],
+                 align=PP_ALIGN.RIGHT)
+    return s
+
+
+def kpi_band(prs, title, kpis, page_no, total, kicker=None, source="", points=None):
+    """KPI 指标带页：3–5 个大数字指标横排（标签在上、数字居中、变化量在下），
+    指标间细竖线分隔。kpis = [(数值, 标签, 变化量说明), ...]，变化量可为空串。
+
+    两种模式（design-spec 写明）：独立成页（points=None，指标带居中）；
+    组合模式（points=[(小标题, 正文), ...] ≤2 条，指标带上移、下方放要点，
+    适合「指标 + 解读」一页完）。融资 deck 的 TAM/SAM/SOM、经营复盘的
+    核心指标组都是这一页型。
+    """
+    n = len(kpis)
+    assert 3 <= n <= 5, "kpi_band 指标数须在 3–5 之间"
+    if points is not None:
+        assert len(points) <= 2, "kpi_band 组合模式要点 ≤2 条，更多请拆页"
+    s = blank(prs)
+    bg_fill(s)
+    header(s, title, kicker)
+    band_y = 2.55 if points is None else 2.0
+    cell_w = CONTENT_W / n
+    vsize = 44 if n <= 4 else 36
+    rect(s, MARGIN, band_y - 0.3, CONTENT_W, 0.03, fill="line")
+    for i, (value, label, delta) in enumerate(kpis):
+        x = MARGIN + i * cell_w
+        if i > 0:
+            rect(s, x - 0.011, band_y + 0.12, 0.022, 1.55, fill="line")
+        add_text(s, x + 0.25, band_y, cell_w - 0.5, 0.35,
+                 [(label, dict(size=FS_CAPTION, color="gray", bold=True))])
+        add_text(s, x + 0.25, band_y + 0.4, cell_w - 0.5, 1.0,
+                 [(value, dict(size=vsize, color="primary", bold=True))])
+        if delta:
+            add_text(s, x + 0.25, band_y + 1.42, cell_w - 0.5, 0.35,
+                     [(delta, dict(size=FS_CAPTION, color="secondary", bold=True))])
+    rect(s, MARGIN, band_y + 1.95, CONTENT_W, 0.03, fill="line")
+    if points:
+        y = band_y + 2.35
+        for head, body in points:
+            rect(s, MARGIN + 0.05, y + 0.12, 0.16, 0.16, fill="secondary")
+            add_text(s, MARGIN + 0.42, y, CONTENT_W - 0.42, 0.4,
+                     [(head, dict(size=FS_BODY, color="ink", bold=True))])
+            add_text(s, MARGIN + 0.42, y + 0.44, CONTENT_W - 0.42, 0.6,
+                     [(body, dict(size=FS_CAPTION + 2, color="gray"))],
+                     line_spacing=1.25)
+            y += 1.15
+    footer(s, page_no, total, note=source)
+    return s
+
+
 # ---------- 幻灯片转场（v1.6.0） ----------
 
 # kind -> (子元素 tag, 属性)。push/wipe/cover 的 dir 用八方向枚举，默认自左向右。

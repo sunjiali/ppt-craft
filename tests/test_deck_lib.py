@@ -287,6 +287,62 @@ def test_checker_reports_notes_coverage(tmp_path):
     assert "备注覆盖: 0 / 1" in r.stdout
 
 
+# ---------- 叙事版式（v1.9.0） ----------
+
+def test_timeline_builds_with_aligned_nodes():
+    from pptx.enum.shapes import MSO_SHAPE_TYPE as _ST
+    prs = dl.new_deck()
+    events = [("2024 Q1", "立项", "说明一"), ("2024 Q3", "内测", "说明二"),
+              ("2025 Q2", "上线", "说明三"), ("2025 Q4", "规模化", "说明四")]
+    s = dl.timeline_page(prs, "标题", events, 1, 1)
+    dots = [sh for sh in s.shapes if sh.shape_type == _ST.AUTO_SHAPE
+            and sh.width == sh.height and abs(sh.width - Inches(0.22)) < 1000]
+    assert len(dots) == 4
+    centers = sorted((sh.left + sh.width / 2) / 914400 for sh in dots)
+    steps = [b - a for a, b in zip(centers, centers[1:])]
+    assert max(steps) - min(steps) < 0.01          # 等距
+    tops = {(sh.top) for sh in dots}
+    assert len(tops) == 1                          # 同一水平线
+
+
+def test_timeline_rejects_too_many_nodes():
+    prs = dl.new_deck()
+    with pytest.raises(AssertionError):
+        dl.timeline_page(prs, "标题", [("d", "h", "x")] * 7, 1, 1)
+
+
+def test_quote_page_text_and_size_stepdown():
+    prs = dl.new_deck()
+    s = dl.quote_page(prs, "短引言一句话", "—— 出处")
+    texts = [sh.text_frame.text for sh in s.shapes if sh.has_text_frame]
+    assert any("短引言一句话" in t for t in texts)
+    quote_box = [sh for sh in s.shapes if sh.has_text_frame
+                 and "短引言一句话" in sh.text_frame.text][0]
+    run = quote_box.text_frame.paragraphs[0].runs[0]
+    assert run.font.size.pt == 40
+    s2 = dl.quote_page(prs, "长" * 70, "")
+    q2 = [sh for sh in s2.shapes if sh.has_text_frame
+          and "长" * 10 in sh.text_frame.text][0]
+    assert q2.text_frame.paragraphs[0].runs[0].font.size.pt == 32
+
+
+def test_kpi_band_modes_and_guards():
+    prs = dl.new_deck()
+    kpis = [("32%", "付费转化率", "▲ 4pt"), ("¥860", "客单价", "▲ 6%"),
+            ("4.6x", "投入产出比", ""), ("12 天", "回本周期", "▼ 3 天")]
+    dl.kpi_band(prs, "标题", kpis, 1, 2)
+    dl.kpi_band(prs, "标题", kpis[:3], 2, 2,
+                points=[("解读一", "正文"), ("解读二", "正文")])
+    assert len(prs.slides._sldIdLst) == 2
+    with pytest.raises(AssertionError):
+        dl.kpi_band(prs, "标题", kpis[:2], 1, 1)          # 少于 3 个
+    with pytest.raises(AssertionError):
+        dl.kpi_band(prs, "标题", kpis + kpis[:2], 1, 1)   # 多于 5 个
+    with pytest.raises(AssertionError):
+        dl.kpi_band(prs, "标题", kpis[:3], 1, 1,
+                    points=[("a", "b")] * 3)              # 组合模式要点超限
+
+
 def test_table_page_creates_native_table():
     prs = dl.new_deck()
     s = dl.table_page(prs, "标题", ["列一", "列二"], [["甲", "乙"], ["丙", "丁"]], 1, 1)

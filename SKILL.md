@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.8.0
+version: 1.9.0
 license: MIT
 ---
 
@@ -55,7 +55,8 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 从 `scripts/deck_lib.py` 的版式组件里选，每页只用一种主版式：
 封面 / 目录 / 章节过渡 / 左文右图 / 上标题下三卡 / 原生表格页 / 对比页 /
 图表页（原生图表+右侧注解）/ 大数字页 / 全幅图片页 / 图文侧栏页 / 四宫格图页 /
-结尾页。图片一律走 `add_image_cover` 裁剪填充，不许拉伸贴图。
+时间线页 / 大引言页 / KPI 指标带页 / 结尾页。图片一律走 `add_image_cover`
+裁剪填充，不许拉伸贴图。
 版式清单与网格参数见 `references/design-spec.md`。
 
 ### 4. 生成
@@ -130,11 +131,12 @@ cd ~/workspace/custom-skills/ppt-craft
 - `BACKLOG.md` — 后续迭代队列（每日迭代轮次从这里自上而下取条目，每条带验收标准）
 - `references/routes.md` — 六条路线对比表与选型依据（带来源）+ Marp 实操节（大纲转 Marp 的对应表、命令与本机实测结论）
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
+- `references/design-research.md` — 优质 PPT 调研（Duarte / Presentation Zen / Airbnb 与 Sequoia / 咨询风 / 2026 趋势 / 苹果 keynote）：每条「原则 → 改法 → 来源」，v1.9.0 起的设计系统升级依据
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
-- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、页脚、XML 层转场）
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、页脚、XML 层转场）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、13 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫）

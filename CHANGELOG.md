@@ -1,5 +1,38 @@
 # Changelog
 
+## v1.9.0 — 2026-12-08
+
+Research-driven layouts. A six-direction design study (Duarte, Presentation Zen,
+Airbnb/Sequoia, consulting style, 2026 trends, Apple keynotes) landed as
+`references/design-research.md` — every finding written as principle → concrete
+ppt-craft change → source link — and its follow-ups were queued into BACKLOG.md
+ahead of the older items. This release ships the three highest-frequency page
+types the study identified:
+
+- `deck_lib.timeline_page(prs, title, events, page_no, total, kicker=None)` —
+  horizontal timeline, 2–6 equidistant nodes on a neutral axis line; dates in a
+  row above the axis (accent, bold), event name + one-line description below.
+  Dates all sit on one side by design: alternating above/below labels collide
+  with the locked header on this grid.
+- `deck_lib.quote_page(prs, quote, attribution, page_no, total, dark=True)` —
+  one-idea-per-slide keynote page: deep background, oversized accent quote
+  mark, 40 pt quote (auto-steps down to 32 pt past 60 chars, 28 pt past 100),
+  attribution with an accent rule. `dark=False` gives the light variant.
+- `deck_lib.kpi_band(prs, title, kpis, page_no, total, kicker, source, points)` —
+  3–5 metrics in a ruled band (label / 44 pt value / delta), standalone or
+  combined with ≤2 takeaway bullets below. The TAM/SAM/SOM and quarterly-review
+  page type; the spec requires bottom-up numbers and a sourced footer.
+- `references/design-spec.md` gains the three layout specs; SKILL.md's layout
+  list grows to 16.
+
+Verified: a purpose-built 5-slide deck (4-node and 3-node timelines, quote,
+standalone and combined KPI bands) PASSes the checker with no layout warnings;
+all five pages render-inspected in LibreOffice (nodes aligned on the axis,
+quote inside its frame, KPI values untruncated, combined-mode bullets clear of
+the footer). pytest 30 → 34 (node equidistance/alignment, node-count guard,
+quote size step-down, KPI mode guards). No existing component changed, so the
+two example decks are unaffected.
+
 ## v1.8.0 — 2026-12-08
 
 Iteration backlog + a measured Marp quickstart:
