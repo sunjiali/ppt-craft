@@ -23,8 +23,8 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 │   ├── design-spec.md        # grid / type scale / palette / chart rules / density guide
 │   └── pitfalls.md           # field-tested pitfalls: EA fonts, 4:3 default canvas, chart labels, export fidelity, …
 ├── scripts/
-│   ├── deck_lib.py           # layout component library (cover, TOC, section divider, bullets, 3-cards, native table, vs, native chart, big number, full-bleed image, image sidebar, 2×2 gallery, closing)
-│   ├── check_pptx.py         # structural checker for generated .pptx files
+│   ├── deck_lib.py           # layout component library (cover, TOC, section divider, bullets, 3-cards, native table, vs, native chart, big number, full-bleed image, image sidebar, 2×2 gallery, closing) + slide transitions via raw XML
+│   ├── check_pptx.py         # structural checker for generated .pptx files (incl. transition structure)
 │   ├── build_example.py      # builds example deck 1
 │   └── build_example2.py     # builds example deck 2
 ├── examples/

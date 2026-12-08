@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.5.0
+version: 1.6.0
 license: MIT
 ---
 
@@ -72,6 +72,11 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
   主题 = 一组配色 + 中英文字体，组件全部从主题取色取字体；无参调用与旧版
   行为逐色一致。主题是进程级状态：一个 deck 建完再切下一个。主题名会写进
   deck 的 core properties（`ppt-craft-theme:<名>`），校验器据此选色板。
+- 转场（可选）：全部页建完后 `apply_transitions(prs, "fade")` 整 deck 统一设置，
+  或 `set_transition(slide, kind)` 逐页设；kind ∈ fade/push/wipe/cover/none。
+  python-pptx 无此 API，组件直接写 slide XML 的 `p:transition` 元素——位置插错
+  PowerPoint 会判文件损坏（见 pitfalls 第 11 条）。转场只在放映时可见，
+  PDF/图片导出看不到，交付演讲型 deck 时再加，阅读型 deck 一般不加。
 
 ### 5. 验证（两道门，缺一不可）
 1. **结构校验**：跑 `scripts/check_pptx.py <file.pptx>`——查页数、画布尺寸与
@@ -80,7 +85,8 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    ≥40 字且最大字号 <18pt WARN）、调色板外颜色（实色 RGB 不在该 deck
    主题色板内 WARN；主题判定顺序 `--theme` 参数 > core properties 标记 >
    default，未知主题跳过配色检查并 WARN）、图片完整性（blob 损坏/占位符
-   未填充 FAIL）。FAIL 不许交付。
+   未填充 FAIL）、转场结构（有 `p:transition` 时验位置序、子元素合法性与
+   spd/dur/dir 枚举，非法 FAIL；无转场不报错）。FAIL 不许交付。
 2. **渲染目检**：LibreOffice 无头转 PNG 逐页看（命令见下），重点看文字截断、
    对齐漂移、图表标签重叠。脚本查不出「难看」，眼睛必须过一遍。
 
@@ -118,7 +124,7 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/routes.md` — 六条路线对比表与选型依据（带来源）
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
-- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、页脚）
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、页脚、XML 层转场）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比）

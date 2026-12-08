@@ -190,6 +190,73 @@ def test_checker_respects_deck_theme(tmp_path):
     assert "调色板外" in r2.stdout
 
 
+# ---------- 转场（v1.6.0） ----------
+
+def _child_tags(el):
+    return [c.tag.split("}")[-1] for c in el]
+
+
+def test_set_transition_writes_element_in_order():
+    prs = dl.new_deck()
+    s = dl.cover(prs, "标题", "副题")
+    dl.set_transition(s, "fade", 1200)
+    sld = s._element
+    trans = sld.find(qn("p:transition"))
+    assert trans is not None
+    assert trans.get("dur") == "1200" and trans.get("spd") == "med"
+    assert _child_tags(trans) == ["fade"]
+    tags = _child_tags(sld)
+    assert tags.index("cSld") < tags.index("clrMapOvr") < tags.index("transition")
+
+
+def test_set_transition_kinds_and_none():
+    prs = dl.new_deck()
+    s = dl.cover(prs, "标题", "副题")
+    for kind in ("push", "wipe", "cover"):
+        dl.set_transition(s, kind, 500)
+        trans = s._element.find(qn("p:transition"))
+        assert _child_tags(trans) == [kind]
+        assert trans.get("spd") == "fast"          # 500ms < 800 → fast
+        assert list(trans)[0].get("dir") == "l"
+    dl.set_transition(s, "none")
+    assert s._element.find(qn("p:transition")) is None
+
+
+def test_apply_transitions_covers_all_slides():
+    prs = dl.new_deck()
+    dl.cover(prs, "标题", "副题")
+    dl.closing(prs, "一", "二")
+    dl.apply_transitions(prs, "fade")
+    for sl in prs.slides:
+        assert sl._element.find(qn("p:transition")) is not None
+
+
+def test_set_transition_unknown_kind_raises():
+    prs = dl.new_deck()
+    s = dl.cover(prs, "标题", "副题")
+    with pytest.raises(ValueError):
+        dl.set_transition(s, "spin")
+
+
+def test_checker_catches_misplaced_transition(tmp_path):
+    """把 transition 挪到 cSld 之前 → 校验器必须 FAIL 并指出位置错误。"""
+    import subprocess
+    prs = dl.new_deck()
+    s = dl.cover(prs, "标题", "副题")
+    dl.set_transition(s, "fade")
+    sld = s._element
+    trans = sld.find(qn("p:transition"))
+    sld.remove(trans)
+    sld.insert(0, trans)
+    p = tmp_path / "bad.pptx"
+    prs.save(str(p))
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    r = subprocess.run([sys.executable, checker, str(p)],
+                       capture_output=True, text=True)
+    assert r.returncode == 1 and "位置错误" in r.stdout
+
+
 def test_table_page_creates_native_table():
     prs = dl.new_deck()
     s = dl.table_page(prs, "标题", ["列一", "列二"], [["甲", "乙"], ["丙", "丁"]], 1, 1)

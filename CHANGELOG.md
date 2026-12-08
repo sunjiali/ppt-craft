@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.6.0 — 2026-12-08
+
+Slide transitions, written at the XML layer (python-pptx has no transition API):
+
+- `deck_lib.set_transition(slide, kind, duration_ms)` — kinds `fade` / `push` / `wipe` / `cover` / `none`, plus `apply_transitions(prs, kind, duration_ms)` to stamp one transition on every slide after the deck is built. The `<p:transition>` element is inserted at the one schema-legal position (after `cSld`/`clrMapOvr`, before `timing`/`extLst`); a misplaced element makes PowerPoint declare the file corrupt, so position is treated as a hard constraint, not a detail. `spd` is derived from duration (<800 ms fast / <2000 ms med / else slow), `dur` carries the milliseconds. Re-calling replaces rather than stacks; `none` removes. Transitions are strictly opt-in: a deck that never calls these functions contains no transition element at all.
+- `check_pptx.py` validates transition structure when present: element position order, exactly one child from the ECMA-376 transition set, and `dir`/`spd`/`dur` enum sanity — violations FAIL; no transition is not a finding.
+- Verified: a purpose-built 3-slide deck (fade 1200 ms / push 600 ms / none) — unzipped XML checked element-by-element (position sequence `cSld < clrMapOvr < transition`, attributes, child kinds), reopens in python-pptx, converts in LibreOffice without error, and passes the checker; two deliberately corrupted decks (transition moved before `cSld`; illegal `<p:spin>` child) both FAIL with the designed messages. pytest grows to 28 (element presence/order, kinds + `none`, whole-deck apply, unknown kind raises, checker catches a misplaced transition via subprocess). Regression: both example decks rebuilt with the new code are byte-identical in every part except the chart's embedded-xlsx zip metadata (the same known diff as v1.5.0); no slide XML changed.
+- Verification boundary, stated plainly (also pitfalls §11): transitions are a playback-time effect and are invisible in PDF/image exports. Verification stops at XML structure + reopen + LibreOffice compatibility — the effect has **not** been seen playing in PowerPoint on this machine; check it in PowerPoint before a real talk.
+
 ## v1.5.0 — 2026-12-08
 
 Theme system: palette + fonts become presets, components go theme-driven, the checker follows the deck's theme.

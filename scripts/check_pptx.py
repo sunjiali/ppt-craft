@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失 /
-字号下限 / 调色板外颜色 / 图片缺失破图。
+字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）。
 
 用法：check_pptx.py <file.pptx> [--expect-pages N]
 退出码：0 = PASS（可含 WARN），1 = FAIL。
@@ -187,6 +187,47 @@ def check_picture(shape, page, fails):
             fails.append(f"p{page}: 图片占位符未填充（id {shape.shape_id}）")
 
 
+# 转场（v1.6.0）：ECMA-376 CT_SlideTransition 的合法子元素与属性枚举。
+TRANSITION_CHILDREN = {
+    "blinds", "checker", "circle", "comb", "cover", "cut", "dissolve",
+    "fade", "flashOnce", "newsflash", "plus", "pull", "push",
+    "random", "randomBar", "split", "strips", "wedge", "wheel", "wipe", "zoom",
+}
+TRANSITION_DIRS = {"l", "r", "u", "d", "lu", "ld", "ru", "rd"}
+TRANSITION_SPDS = {"slow", "med", "fast"}
+_SLIDE_CHILD_ORDER = {"cSld": 0, "clrMapOvr": 1, "transition": 2, "timing": 3, "extLst": 4}
+
+
+def check_transition(slide, page, fails):
+    """有 p:transition 时验三件事：元素位置序、恰好一个合法子元素、属性枚举合法。
+    无转场不报错（转场是可选叠加）。结构非法 → FAIL：位置插错 PowerPoint 会判损坏。"""
+    sld = slide._element
+    trans = sld.find(qn("p:transition"))
+    if trans is None:
+        return
+    ranks = [_SLIDE_CHILD_ORDER[c.tag.split("}")[-1]] for c in sld
+             if c.tag.split("}")[-1] in _SLIDE_CHILD_ORDER]
+    if ranks != sorted(ranks):
+        fails.append(f"p{page}: p:transition 位置错误（须在 cSld/clrMapOvr 之后、timing/extLst 之前）")
+    children = list(trans)
+    if len(children) != 1:
+        fails.append(f"p{page}: p:transition 应有恰好 1 个子元素，实际 {len(children)}")
+        return
+    child = children[0]
+    kind = child.tag.split("}")[-1]
+    if kind not in TRANSITION_CHILDREN:
+        fails.append(f"p{page}: 未知转场子元素 p:{kind}")
+    d = child.get("dir")
+    if d is not None and d not in TRANSITION_DIRS:
+        fails.append(f"p{page}: 转场 dir={d!r} 不合法")
+    spd = trans.get("spd")
+    if spd is not None and spd not in TRANSITION_SPDS:
+        fails.append(f"p{page}: 转场 spd={spd!r} 不合法")
+    dur = trans.get("dur")
+    if dur is not None and (not dur.isdigit() or int(dur) <= 0):
+        fails.append(f"p{page}: 转场 dur={dur!r} 不是正整数毫秒")
+
+
 def detect_theme(prs):
     """从 core properties 的 keywords 里读 deck_lib 写入的主题标记。"""
     kw = prs.core_properties.keywords or ""
@@ -225,6 +266,7 @@ def main():
 
     color_seen = set()
     for i, slide in enumerate(prs.slides, 1):
+        check_transition(slide, i, fails)
         for shape in slide.shapes:
             # 越界
             try:

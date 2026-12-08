@@ -550,6 +550,54 @@ def gallery4(prs, title, items, page_no, total, kicker=None):
     return s
 
 
+# ---------- 幻灯片转场（v1.6.0） ----------
+
+# kind -> (子元素 tag, 属性)。push/wipe/cover 的 dir 用八方向枚举，默认自左向右。
+_TRANSITIONS = {
+    "fade": ("fade", {"thruBlk": "1"}),
+    "push": ("push", {"dir": "l"}),
+    "wipe": ("wipe", {"dir": "l"}),
+    "cover": ("cover", {"dir": "l"}),
+}
+
+
+def set_transition(slide, kind="fade", duration_ms=1200):
+    """给一页设置幻灯片转场，返回 transition 元素（kind="none" 时返回 None）。
+
+    python-pptx 没有转场 API，直接写 slide XML 的 <p:transition> 元素。
+    位置是硬约束：CT_Slide 子元素序为 cSld → clrMapOvr → transition →
+    timing → extLst，插错位置 PowerPoint 会判文件损坏——本函数把元素固定
+    插在 cSld/clrMapOvr 之后。重复调用先删旧元素再写，不叠加。
+    spd 由时长粗分（<800ms fast / <2000ms med / 其余 slow），dur 写毫秒。
+    转场是放映期效果，PDF/图片导出不可见，验证边界见 pitfalls 第 11 条。
+    """
+    if kind != "none" and kind not in _TRANSITIONS:
+        raise ValueError(f"未知转场 {kind!r}，可选：{sorted(_TRANSITIONS)} 或 'none'")
+    sld = slide._element
+    for el in sld.findall(qn("p:transition")):
+        sld.remove(el)
+    if kind == "none":
+        return None
+    spd = "fast" if duration_ms < 800 else ("med" if duration_ms < 2000 else "slow")
+    trans = sld.makeelement(qn("p:transition"),
+                            {"spd": spd, "dur": str(int(duration_ms)), "advClick": "1"})
+    tag, attrs = _TRANSITIONS[kind]
+    trans.append(trans.makeelement(qn(f"p:{tag}"), attrs))
+    idx = 0
+    for i, child in enumerate(sld):
+        if child.tag in (qn("p:cSld"), qn("p:clrMapOvr")):
+            idx = i + 1
+    sld.insert(idx, trans)
+    return trans
+
+
+def apply_transitions(prs, kind="fade", duration_ms=1200):
+    """给整个 deck 每一页设同一转场——所有页都建完之后再调用。
+    不调用时 deck 里没有任何 transition 元素，与旧版输出逐字节一致。"""
+    for slide in prs.slides:
+        set_transition(slide, kind, duration_ms)
+
+
 def closing(prs, line1, line2, meta=""):
     s = blank(prs)
     bg_fill(s, "deep")

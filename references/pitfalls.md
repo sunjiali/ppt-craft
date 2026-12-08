@@ -60,6 +60,19 @@
 - 现象：Marp/Slidev 导出的 .pptx 每页一张图，文字不可选不可改，还常丢备注。
 - 做法：选这条路线前向用户声明；需要可编辑就回原生路线，不要事后补救。
 
+## 11. 转场元素位置插错 = 文件损坏（v1.6.0 实测）
+- 现象：给 slide XML 手工加 `<p:transition>` 后，python-pptx 能打开，
+  PowerPoint 却报「文件损坏，需要修复」。
+- 根因：python-pptx 没有转场 API；而 CT_Slide 的子元素有强制顺序
+  `cSld → clrMapOvr → transition → timing → extLst`，transition 追加到
+  末尾或插到 cSld 之前都违反 schema，PowerPoint 严格校验、直接判损坏。
+- 做法：用 `deck_lib.set_transition()` / `apply_transitions()`（已固定把元素
+  插在 clrMapOvr 之后）；校验脚本会验位置序与子元素合法性，非法 FAIL。
+- 验证边界（诚实说明）：转场是放映期效果，PDF/图片导出不可见。本 skill 的
+  验证止于「XML 结构与属性逐项核对 + python-pptx 重开 + LibreOffice 转换
+  不报错 + 校验器正反用例」，**PowerPoint 实机放映效果未验**；正式演讲前
+  请在 PowerPoint 里放映一遍确认。
+
 ## 来源
 
 - a:ea 东亚字体节点与顺序、16:9 三套等价尺寸（Inches 13.333×7.5 / 960×540pt /
