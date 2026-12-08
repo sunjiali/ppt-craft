@@ -257,6 +257,36 @@ def test_checker_catches_misplaced_transition(tmp_path):
     assert r.returncode == 1 and "位置错误" in r.stdout
 
 
+# ---------- 演讲者备注（v1.7.0） ----------
+
+def test_add_notes_roundtrip(tmp_path):
+    from pptx import Presentation as _P
+    prs = dl.new_deck()
+    s = dl.cover(prs, "标题", "副题")
+    dl.add_notes(s, "第一段要点。\n第二段要点。")
+    assert s.has_notes_slide
+    assert "第二段要点" in s.notes_slide.notes_text_frame.text
+    p = tmp_path / "n.pptx"
+    prs.save(str(p))
+    sl = list(_P(str(p)).slides)[0]      # 存盘重开后备注仍在
+    assert "第一段要点" in sl.notes_slide.notes_text_frame.text
+
+
+def test_checker_reports_notes_coverage(tmp_path):
+    """无备注 deck：校验器打印覆盖 0/N 且只 WARN 不 FAIL（退出码 0）。"""
+    import subprocess
+    prs = dl.new_deck()
+    dl.cover(prs, "标题", "副题")
+    p = tmp_path / "nonotes.pptx"
+    prs.save(str(p))
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    r = subprocess.run([sys.executable, checker, str(p)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0
+    assert "备注覆盖: 0 / 1" in r.stdout
+
+
 def test_table_page_creates_native_table():
     prs = dl.new_deck()
     s = dl.table_page(prs, "标题", ["列一", "列二"], [["甲", "乙"], ["丙", "丁"]], 1, 1)

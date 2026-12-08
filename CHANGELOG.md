@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.7.0 — 2026-12-08
+
+Speaker notes as a first-class part of the build:
+
+- `deck_lib.add_notes(slide, text)` — writes the slide's speaker notes (one paragraph per line). SKILL.md gains the notes writing spec: three required ingredients per page — what to say (spoken expansion, examples, transitions; never a copy of the on-slide text), a timing hint, and data provenance for chart/table pages (mirroring the footer attribution).
+- Both example builders now write notes for every slide: the talk-style deck gets delivery notes (opening hook, timing, where the chart numbers come from), the reading-style deck gets reviewer notes (estimating basis, decision asks). Notes coverage reads back 7/7 and 9/9 via python-pptx.
+- `check_pptx.py` reports notes coverage (`备注覆盖: X / N`) and WARNs when a deck is not fully covered — WARN only, never FAIL: a handout deck without notes is still deliverable.
+- Verified: both rebuilt example decks PASS with full coverage; pytest grows to 30 (notes roundtrip through save/reopen; checker prints 0/N coverage yet still exits 0 on a notes-less deck). Regression vs the v1.5.0 baseline: every slide XML is byte-identical — notes live in their own parts (`notesSlides`, `notesMaster` + its theme part), with only slide `.rels` and `[Content_Types].xml` gaining the corresponding registrations. Render spot-check of the chart page is unchanged.
+
 ## v1.6.0 — 2026-12-08
 
 Slide transitions, written at the XML layer (python-pptx has no transition API):

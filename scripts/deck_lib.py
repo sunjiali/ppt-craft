@@ -598,6 +598,20 @@ def apply_transitions(prs, kind="fade", duration_ms=1200):
         set_transition(slide, kind, duration_ms)
 
 
+# ---------- 演讲者备注（v1.7.0） ----------
+
+def add_notes(slide, text):
+    """给一页写演讲者备注，返回 notes_slide。text 按换行分段（一行一段）。
+
+    备注写讲稿要点而非页面文字复述：讲什么（口头展开的例子、过渡句）、
+    时长提示（这页建议讲多久）、数据出处（图表页把数据来源与口径写进备注）。
+    规范全文见 SKILL.md。首次调用会自动建 notes slide 与 notes master。
+    """
+    notes_slide = slide.notes_slide
+    notes_slide.notes_text_frame.text = text.strip()
+    return notes_slide
+
+
 def closing(prs, line1, line2, meta=""):
     s = blank(prs)
     bg_fill(s, "deep")

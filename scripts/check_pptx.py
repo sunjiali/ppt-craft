@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失 /
-字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）。
+字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/ 备注覆盖（v1.7.0）。
 
 用法：check_pptx.py <file.pptx> [--expect-pages N]
 退出码：0 = PASS（可含 WARN），1 = FAIL。
@@ -292,9 +292,17 @@ def main():
             if ov:
                 warns.append(f"p{i}: 疑似文本溢出 — {ov}")
 
+    # 备注覆盖（v1.7.0）：只统计不阻断——未覆盖给 WARN，覆盖率单独打印一行。
+    notes_covered = sum(
+        1 for slide in prs.slides
+        if slide.has_notes_slide and slide.notes_slide.notes_text_frame.text.strip())
+    if notes_covered < n:
+        warns.append(f"演讲者备注覆盖 {notes_covered}/{n} 页，其余页无备注（WARN 不阻断）")
+
     print(f"文件: {path}")
     print(f"页数: {n} | 画布: {prs.slide_width / 914400:.3f} x {prs.slide_height / 914400:.3f} in")
     print(f"主题: {theme}（来源：{theme_src}）")
+    print(f"备注覆盖: {notes_covered} / {n}")
     for w in warns:
         print("WARN:", w)
     for f in fails:

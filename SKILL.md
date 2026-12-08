@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.6.0
+version: 1.7.0
 license: MIT
 ---
 
@@ -77,6 +77,11 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
   python-pptx 无此 API，组件直接写 slide XML 的 `p:transition` 元素——位置插错
   PowerPoint 会判文件损坏（见 pitfalls 第 11 条）。转场只在放映时可见，
   PDF/图片导出看不到，交付演讲型 deck 时再加，阅读型 deck 一般不加。
+- 演讲者备注：每页用 `add_notes(slide, text)` 写 2–4 句备注（一行一段）。
+  备注三件套，缺一不可：①讲什么——口头展开的要点、例子、过渡句，
+  **不是把页面文字抄一遍**；②时长提示——这页建议讲多久、停留多久；
+  ③数据出处——图表/表格页必须在备注里写清数据来源与口径（与页脚标注呼应）。
+  演讲型 deck 备注要全覆盖；阅读型 deck 的备注写评审提示与口径说明。
 
 ### 5. 验证（两道门，缺一不可）
 1. **结构校验**：跑 `scripts/check_pptx.py <file.pptx>`——查页数、画布尺寸与
@@ -86,7 +91,8 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    主题色板内 WARN；主题判定顺序 `--theme` 参数 > core properties 标记 >
    default，未知主题跳过配色检查并 WARN）、图片完整性（blob 损坏/占位符
    未填充 FAIL）、转场结构（有 `p:transition` 时验位置序、子元素合法性与
-   spd/dur/dir 枚举，非法 FAIL；无转场不报错）。FAIL 不许交付。
+   spd/dur/dir 枚举，非法 FAIL；无转场不报错）、备注覆盖（统计有备注页数，
+   未全覆盖 WARN 不 FAIL，覆盖率单独打印）。FAIL 不许交付。
 2. **渲染目检**：LibreOffice 无头转 PNG 逐页看（命令见下），重点看文字截断、
    对齐漂移、图表标签重叠。脚本查不出「难看」，眼睛必须过一遍。
 
@@ -126,7 +132,7 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
 - `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、页脚、XML 层转场）
 - `scripts/check_pptx.py` — 结构校验脚本
-- `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页）
-- `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比）
+- `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
+- `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、13 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动）
