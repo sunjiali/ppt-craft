@@ -1,5 +1,41 @@
 # Changelog
 
+## v1.12.0 — 2026-12-09
+
+Page-density / whitespace auto-measurement (BACKLOG item 1, design-research §2):
+
+- `scripts/check_pptx.py` gains `union_area` + `is_key_page` + `slide_occupancy` +
+  `check_density`: per page, the union area of shape bounding boxes clipped to
+  the content band (x 0.67"–12.67", y 0.45"–6.9", footer excluded) as a fraction
+  of the band (77.4 in²). Key pages (cover / section divider / quote / big
+  number) WARN above 60%, ordinary content pages above 85% — WARN only, never
+  FAIL. The checker prints a per-page occupancy summary line
+  (`内容占用: p1 37%（关键页） · p2 53% · …`).
+- Measurement rules, fixed in the `slide_occupancy` docstring and design-spec:
+  full-slide background (bbox ≥ 95% of the canvas — `bg_fill` rects, full-bleed
+  pictures) is excluded, otherwise every page would start at 100%; overlapping
+  shapes count once (union), otherwise card pages would read over 100%; bbox
+  overestimates whitespace inside text boxes, so the thresholds are calibrated
+  to this coarse "stuffed-page detector" reading, not to exact whitespace.
+  Key-page classification: no locked title (no ≥28 pt text box with top ≤0.85")
+  or any run ≥90 pt (big_number's 110 pt figure); the title test ignores `left`
+  so image_side's left-image variant still classifies as an ordinary page.
+- `references/design-spec.md` records the checkable form of the whitespace rule
+  and the measured calibration point: the example decks' densest ordinary pages
+  are cards3/vs at 81%, only 4 points under the 85% line — anything denser than
+  a card page trips the check, which is the point of it.
+
+Verified: a purpose-built 2-slide validation deck — a stuffed ordinary page
+(header + 5 stacked full-width text boxes) measures 90% and WARNs, a stuffed
+key page (cover + a 12×2.4 in rect) measures 69% and WARNs; both render-checked
+in LibreOffice and visibly stuffed. Both example decks still PASS with zero
+WARNs (densest pages: cards3 81%, vs 81%, chart 75%, big_number 49% as a key
+page). pytest 40 → 45 (union-area overlap cases, key-page classification incl.
+image_side-left, background exclusion, stuffed pages end-to-end, example-deck
+no-new-WARN regression). No layout code changed, so no example deck was
+regenerated — rebuilt examples verified slide-XML-identical to the committed
+ones (only the known chart-xlsx zip-metadata diff).
+
 ## v1.11.0 — 2026-12-08
 
 Title-quality heuristic check (BACKLOG item 1, design-research §1/§4):

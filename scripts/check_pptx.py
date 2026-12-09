@@ -2,7 +2,8 @@
 """ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失 /
 字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/ 备注覆盖（v1.7.0）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
-标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）。
+标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
+页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）。
 
 用法：check_pptx.py <file.pptx> [--expect-pages N]
 退出码：0 = PASS（可含 WARN），1 = FAIL。
@@ -343,6 +344,122 @@ def check_title_quality(slide, page, warns):
         warns.append(f"p{page}: {issue}")
 
 
+# ---------- 页面元素密度 / 留白比例（v1.12.0） ----------
+
+# 内容区带：x ∈ [0.67", 12.67"]（左右页边距内），y ∈ [0.45", 6.9"]（标题顶
+# 到页脚带上方，页脚 7.08" 不计入）。与 BACKLOG 条目口径一致。
+CONTENT_BAND = (0.67, 0.45, 12.67, 6.9)
+BAND_AREA = (CONTENT_BAND[2] - CONTENT_BAND[0]) * (CONTENT_BAND[3] - CONTENT_BAND[1])  # 77.4 in²
+KEY_PAGE_MAX = 0.60        # 关键页（封面/章节/引言/大数字）占用 >60% → WARN
+CONTENT_PAGE_MAX = 0.85    # 普通内容页占用 >85% → WARN
+KEY_BIG_RUN_PT = 90        # ≥90pt 的 run 视为大数字页信号（big_number 主数字 110pt）
+BG_MIN_FRACTION = 0.95     # 包围盒面积 ≥95% 画布的形状视为背景，不计入占用
+
+
+def union_area(rects):
+    """轴对齐矩形并集面积（平方英寸）：按 x 边扫带，带内合并 y 区间。
+
+    重叠形状只计一次——这是本检查的核心口径：卡片上的文字框与卡片矩形
+    重叠时不重复计面积，否则 cards3/vs 这类卡片页会虚高到 100%+。
+    """
+    xs = sorted({x for r in rects for x in (r[0], r[2])})
+    total = 0.0
+    for a, b in zip(xs, xs[1:]):
+        if b <= a:
+            continue
+        ys = sorted((r[1], r[3]) for r in rects if r[0] <= a and r[2] >= b)
+        covered, cur0, cur1 = 0.0, None, None
+        for y0, y1 in ys:
+            if cur0 is None:
+                cur0, cur1 = y0, y1
+            elif y0 <= cur1:
+                cur1 = max(cur1, y1)
+            else:
+                covered += cur1 - cur0
+                cur0, cur1 = y0, y1
+        if cur0 is not None:
+            covered += cur1 - cur0
+        total += (b - a) * covered
+    return total
+
+
+def _iter_shapes(shapes):
+    """递归展开 group 形状（python-pptx 返回的子形状坐标已是画布绝对坐标）。"""
+    for sh in shapes:
+        if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _iter_shapes(sh.shapes)
+        else:
+            yield sh
+
+
+def is_key_page(slide):
+    """关键页判定（v1.12.0）：两条信号任一命中即关键页——
+    1. 无锁定标题：顶部（top ≤0.85"）没有最大字号 ≥28pt 的文本框
+       → 封面/章节/引言/结尾/全幅图页（都不走 header()）；
+    2. 有 ≥90pt 的 run → 大数字页（big_number 的 110pt 主数字；
+       section_divider 的 110pt 章号也命中，但它本就无标题）。
+    标题判定不看 left：image_side 左图版式的标题在 x=6.3"，仍算普通页，
+    避免左右版式分类不一致。只影响阈值（60% vs 85%），不影响 FAIL。"""
+    has_title = False
+    max_size = 0.0
+    for sh in slide.shapes:
+        if not getattr(sh, "has_text_frame", False):
+            continue
+        sizes = [r.font.size.pt for p in sh.text_frame.paragraphs
+                 for r in p.runs if r.font.size]
+        if sizes:
+            max_size = max(max_size, max(sizes))
+        if sh.top is not None and sh.top <= int(0.85 * 914400):
+            if sizes and max(sizes) >= 28:
+                has_title = True
+    return (not has_title) or max_size >= KEY_BIG_RUN_PT
+
+
+def slide_occupancy(slide, slide_w_in=13.333, slide_h_in=7.5):
+    """内容区占用率：每页形状包围盒裁到内容带后求并集面积 / 带面积。
+
+    口径（改口径要同步改 design-spec「留白比例」与本函数）：
+    - 内容带：x ∈ [0.67", 12.67"]，y ∈ [0.45", 6.9"]——标题顶到页脚带上方；
+      页脚（y ≥ 7.08"）不计，页边距外的出血图也不计。
+    - 背景排除：包围盒面积 ≥95% 画布的形状（bg_fill 整页矩形、全幅图）
+      是底不是内容，不计入；否则每页都从 100% 起算，检查无意义。
+    - 重叠只计一次（并集），但包围盒本身会高估：文本框内的留白、卡片内
+      的空行都算作占用——所以这是粗粒度「塞满探测器」，不是精确留白测量；
+      阈值（60%/85%）按此口径标定，只 WARN 不 FAIL。
+    返回 (占用率 0–1, 是否关键页)。
+    """
+    x0, y0, x1, y1 = CONTENT_BAND
+    slide_area = slide_w_in * slide_h_in
+    rects = []
+    for sh in _iter_shapes(slide.shapes):
+        try:
+            l, t = sh.left / 914400, sh.top / 914400
+            w, h = sh.width / 914400, sh.height / 914400
+        except Exception:
+            continue
+        if w <= 0 or h <= 0:
+            continue
+        if w * h >= BG_MIN_FRACTION * slide_area:
+            continue  # 背景
+        cx0, cy0 = max(l, x0), max(t, y0)
+        cx1, cy1 = min(l + w, x1), min(t + h, y1)
+        if cx1 > cx0 and cy1 > cy0:
+            rects.append((cx0, cy0, cx1, cy1))
+    return union_area(rects) / BAND_AREA, is_key_page(slide)
+
+
+def check_density(slide, page, warns, slide_w_in=13.333, slide_h_in=7.5):
+    """密度检查（v1.12.0）：占用超阈值 → WARN（只 WARN 不 FAIL）。
+    返回 (占用率, 是否关键页)，供汇总行打印。"""
+    ratio, key = slide_occupancy(slide, slide_w_in, slide_h_in)
+    limit = KEY_PAGE_MAX if key else CONTENT_PAGE_MAX
+    if ratio > limit:
+        kind = "关键页" if key else "普通内容页"
+        warns.append(f"p{page}: {kind}内容占用 {ratio * 100:.0f}% > {limit * 100:.0f}%"
+                     "（留白不足——删内容或拆页，见 design-spec 留白比例）")
+    return ratio, key
+
+
 def detect_theme(prs):
     """从 core properties 的 keywords 里读 deck_lib 写入的主题标记。"""
     kw = prs.core_properties.keywords or ""
@@ -380,10 +497,14 @@ def main():
         fails.append(f"宽高比 {ratio:.3f} 不是 16:9")
 
     color_seen = set()
+    occ_summary = []  # (占用率, 是否关键页)，逐页汇总打印
+    slide_w_in = prs.slide_width / 914400
+    slide_h_in = prs.slide_height / 914400
     for i, slide in enumerate(prs.slides, 1):
         check_transition(slide, i, fails)
         check_title_lines(slide, i, warns)
         check_title_quality(slide, i, warns)
+        occ_summary.append(check_density(slide, i, warns, slide_w_in, slide_h_in))
         for shape in slide.shapes:
             # 越界
             try:
@@ -420,6 +541,9 @@ def main():
     print(f"页数: {n} | 画布: {prs.slide_width / 914400:.3f} x {prs.slide_height / 914400:.3f} in")
     print(f"主题: {theme}（来源：{theme_src}）")
     print(f"备注覆盖: {notes_covered} / {n}")
+    occ_parts = [f"p{i} {ratio * 100:.0f}%" + ("（关键页）" if key else "")
+                 for i, (ratio, key) in enumerate(occ_summary, 1)]
+    print("内容占用: " + " · ".join(occ_parts))
     for w in warns:
         print("WARN:", w)
     for f in fails:

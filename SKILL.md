@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.11.0
+version: 1.12.0
 license: MIT
 ---
 
@@ -102,7 +102,9 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    >2 行 WARN——action title 上限两行，见 design-spec 可检查化口径）、
    标题质量（内容页标题有效字数 ≤6 字 →「标题过短」WARN，既无动词性词
    又无量化数字 →「缺少动词/量化数字」WARN；结构页标题「目录/大纲/议程/
-   附录」不查，词表宁漏报不误报，见 design-spec）。
+   附录」不查，词表宁漏报不误报，见 design-spec）、页面元素密度（内容区
+   形状包围盒并集占用率：关键页 >60% / 普通内容页 >85% WARN，整页背景
+   不计、重叠只计一次，逐页占用率汇总打印一行）。
    FAIL 不许交付。
 2. **渲染目检**：LibreOffice 无头转 PNG 逐页看（命令见下），重点看文字截断、
    对齐漂移、图表标签重叠。脚本查不出「难看」，眼睛必须过一遍。
@@ -149,4 +151,4 @@ cd ~/workspace/custom-skills/ppt-craft
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定）

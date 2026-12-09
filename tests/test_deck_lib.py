@@ -468,3 +468,96 @@ def test_checker_title_quality_end_to_end(tmp_path):
         assert r2.returncode == 0
         assert "标题过短" not in r2.stdout, name
         assert "标题缺少动词" not in r2.stdout, name
+
+
+# ---------- 页面元素密度 / 留白比例（v1.12.0） ----------
+
+def test_union_area_counts_overlap_once():
+    """并集面积：重叠部分只计一次；不重叠部分相加。"""
+    chk = _load_checker()
+    assert chk.union_area([(0, 0, 2, 2), (1, 1, 3, 3)]) == pytest.approx(7.0)
+    assert chk.union_area([(0, 0, 1, 1), (2, 0, 3, 1)]) == pytest.approx(2.0)
+    assert chk.union_area([]) == pytest.approx(0.0)
+    # 完全包含：外框面积即并集
+    assert chk.union_area([(0, 0, 4, 4), (1, 1, 2, 2)]) == pytest.approx(16.0)
+
+
+def test_is_key_page_classification(tmp_path):
+    """关键页判定：无锁定标题的页（封面/章节/引言）与 ≥90pt 大数字页为关键页；
+    走 header() 的内容页为普通页；image_side 左图版式标题在 x=6.3" 仍算普通页。"""
+    chk = _load_checker()
+    img = _make_img(tmp_path, "side.png", 800, 600)
+    prs = dl.new_deck()
+    dl.cover(prs, "封面", "副题")
+    dl.section_divider(prs, 1, "章节", "", 1, 1)
+    dl.quote_page(prs, "一句引言", "—— 出处")
+    dl.big_number(prs, "标题", "42", "次", "说明", 1, 1)
+    dl.bullets(prs, "内容页标题", [("小标题", "正文")], 1, 1)
+    dl.toc(prs, [("条目", "说明")], 1, 1)
+    dl.image_side(prs, "左图页标题", [("点", "文")], img, 1, 1, side="left")
+    kinds = [chk.is_key_page(sl) for sl in prs.slides]
+    assert kinds == [True, True, True, True, False, False, False]
+
+
+def test_density_background_excluded():
+    """背景不计入：纯封面占用 ≈37%（标题+副题+装饰条），整页 bg 矩形本身为 0。"""
+    chk = _load_checker()
+    prs = dl.new_deck()
+    s = dl.cover(prs, "封面", "副题")
+    ratio, key = chk.slide_occupancy(s)
+    assert key is True
+    assert 0.30 < ratio < 0.45
+    s2 = dl.blank(prs)
+    dl.bg_fill(s2)
+    ratio2, _ = chk.slide_occupancy(s2)
+    assert ratio2 == pytest.approx(0.0)
+
+
+def _build_density_validation_deck(tmp_path):
+    """验证 deck：p1 塞满的普通页（header + 5 个通栏文本框，约 90%），
+    p2 塞满的关键页（cover + 12×2.4in 矩形，约 69%）。"""
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    dl.bg_fill(s)
+    dl.header(s, "塞满五段文字导致页面占用超过阈值")
+    y = dl.BODY_TOP
+    for i in range(5):
+        dl.add_text(s, dl.MARGIN, y, dl.CONTENT_W, 1.0,
+                    [(f"第{i+1}行塞满内容 " * 12, dict(size=20, color="ink"))])
+        y += 1.05
+    dl.footer(s, 1, 2)
+    s = dl.cover(prs, "塞满的关键页", "副题")
+    dl.rect(s, dl.MARGIN, 4.5, dl.CONTENT_W, 2.4, fill="secondary")
+    p = tmp_path / "density.pptx"
+    prs.save(str(p))
+    return p
+
+
+def test_checker_warns_stuffed_pages(tmp_path):
+    """端到端：塞满的普通页命中 >85% WARN、塞满的关键页命中 >60% WARN，只 WARN 不 FAIL。"""
+    import subprocess
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    p = _build_density_validation_deck(tmp_path)
+    r = subprocess.run([sys.executable, checker, str(p)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0
+    assert "p1: 普通内容页内容占用 90% > 85%" in r.stdout
+    assert "p2: 关键页内容占用 69% > 60%" in r.stdout
+
+
+def test_checker_density_no_warn_on_examples(tmp_path):
+    """回归：两个示例 deck 全部页不命中密度 WARN（基线零 WARN 不变）。"""
+    import subprocess
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    ex_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "..", "examples")
+    for name in ("server-hardware-intro.pptx", "ai-tools-selection.pptx"):
+        r = subprocess.run([sys.executable, checker,
+                            os.path.join(ex_dir, name)],
+                           capture_output=True, text=True)
+        assert r.returncode == 0
+        # 汇总行（"内容占用: p1 ..."）允许出现，但不得有密度 WARN 行
+        assert "普通内容页内容占用" not in r.stdout, name
+        assert "关键页内容占用" not in r.stdout, name
