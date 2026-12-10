@@ -13,6 +13,7 @@ from pptx.oxml.ns import qn
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION
 import copy
+import math
 
 # ---------- 画布与网格（英寸） ----------
 SLIDE_W, SLIDE_H = 13.333, 7.5
@@ -330,15 +331,44 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     return s
 
 
-def big_number(prs, title, number, unit, desc, page_no, total, kicker=None):
+def big_number(prs, title, number, unit, desc, page_no, total, kicker=None,
+               size=110):
+    """大数字页：主数字 + 单位 + 右侧说明。size 为主数字字号（pt）。
+
+    默认 110 = 阅读型口径，几何与历史版本逐字节一致。演讲型 deck 可传
+    150（keynote 档，苹果发布会实测 150–200 pt）：单位字号按比例跟随
+    （36×size/110 取整），且 size>110 时改堆叠布局——数字框加宽到贴合
+    估算文本宽、说明移到数字下方通栏排。原因：150 pt 下「8.76 小时/年」
+    实测宽约 7.8"，旧布局 7.2" 框会把单位挤换行、且与右侧说明重叠。
+    size 上限 200：再大说明文会被挤出页脚之上。
+    """
+    assert 40 <= size <= 200, "size 须在 40–200 pt 之间（默认 110，keynote 档 150）"
+    unit_size = round(36 * size / 110)
     s = blank(prs)
     bg_fill(s)
     header(s, title, kicker)
-    add_text(s, MARGIN, 2.2, 7.2, 2.2,
-             [[(number, dict(size=110, color="accent", bold=True)),
-               (" " + unit, dict(size=36, color="primary", bold=True))]])
-    add_text(s, MARGIN + 7.6, 2.55, CONTENT_W - 7.6, 2.6,
-             [(desc, dict(size=FS_BODY, color="ink"))], line_spacing=1.35)
+    runs = [[(number, dict(size=size, color="accent", bold=True)),
+             (" " + unit, dict(size=unit_size, color="primary", bold=True))]]
+    if size <= 110:
+        add_text(s, MARGIN, 2.2, 7.2, 2.2, runs)
+        add_text(s, MARGIN + 7.6, 2.55, CONTENT_W - 7.6, 2.6,
+                 [(desc, dict(size=FS_BODY, color="ink"))], line_spacing=1.35)
+    else:
+        # 估算文本宽（与 check_pptx.est_overflow 同口径：CJK 全宽、其余 0.55 倍）
+        def _est_w(text, pt):
+            return sum((pt / 72) if '一' <= ch <= '鿿' else (pt / 72) * 0.55
+                       for ch in text)
+        num_w = min(CONTENT_W, max(7.2, _est_w(number, size)
+                                   + _est_w(" " + unit, unit_size) + 0.5))
+        num_y = max(1.55, 2.2 - (size - 110) * 0.0067)
+        num_h = size / 72 * 1.22 * 1.15 + 0.1   # 一行行高实算，不虚报框高
+        add_text(s, MARGIN, num_y, num_w, num_h, runs)
+        desc_w = 8.8
+        desc_lines = max(1, math.ceil(_est_w(desc, FS_BODY) / (desc_w - 0.2)))
+        desc_h = desc_lines * (FS_BODY / 72 * 1.22 * 1.35) + 0.15
+        desc_y = num_y + size / 72 * 1.25 + 0.3
+        add_text(s, MARGIN, desc_y, desc_w, desc_h,
+                 [(desc, dict(size=FS_BODY, color="ink"))], line_spacing=1.35)
     footer(s, page_no, total)
     return s
 

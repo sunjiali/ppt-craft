@@ -1,5 +1,38 @@
 # Changelog
 
+## v1.13.0 — 2026-12-10
+
+`big_number` size parameterization (BACKLOG item 1, design-research §6):
+
+- `deck_lib.big_number(..., size=110)` — the main figure's point size is now a
+  parameter. The default 110 keeps the exact historical geometry (verified:
+  the default call's slide XML is byte-identical to v1.12.0's, same SHA-256).
+  Talk-style decks can pass `size=150` (keynote tier; Apple keynotes measure
+  150–200 pt). The unit size follows proportionally, `round(36 × size / 110)`
+  (150 → 49 pt), and `size` is guarded to 40–200 pt — past 200 the
+  description would be pushed into the footer.
+- `size > 110` switches to a stacked layout: the number box widens to hug the
+  estimated text width (same CJK-full-width / 0.55× estimator as
+  `check_pptx.est_overflow`) and the description moves below the figure
+  instead of sitting to its right. This is not cosmetic: at 150 pt,
+  「8.76 小时 / 年」 measures ≈7.8" wide, so the old 7.2" box would wrap the
+  unit onto a second line and collide with the right-hand description.
+  Box heights are computed from real line height, so the density checker
+  reads the page honestly.
+- `references/design-spec.md` and SKILL.md updated: the "parameterization in
+  BACKLOG" note is now the shipped rule.
+
+Verified: default-call slide XML byte-identical to the pre-change build
+(SHA-256 `8dce4e0a…`); a purpose-built 2-slide deck at `size=150` and the
+`size=200` ceiling render-checked in LibreOffice — figure inside the canvas,
+unit on the same line, description clear of the figure and above the footer;
+`check_pptx` PASS on it with key-page occupancy 58% / 57% (no density WARN).
+Both example decks still PASS with zero WARNs, and rebuilt examples are
+slide-XML-identical to the committed ones (only the known chart-xlsx
+zip-metadata diff), so no example was regenerated. pytest 45 → 48 (default
+sizes/geometry unchanged, 150 pt keynote layout + proportional unit, size
+range guard).
+
 ## v1.12.0 — 2026-12-09
 
 Page-density / whitespace auto-measurement (BACKLOG item 1, design-research §2):

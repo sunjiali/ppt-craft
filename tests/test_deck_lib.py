@@ -561,3 +561,60 @@ def test_checker_density_no_warn_on_examples(tmp_path):
         # 汇总行（"内容占用: p1 ..."）允许出现，但不得有密度 WARN 行
         assert "普通内容页内容占用" not in r.stdout, name
         assert "关键页内容占用" not in r.stdout, name
+
+
+# ---------- big_number 字号参数化（v1.13.0） ----------
+
+def _big_number_runs(slide):
+    """返回 (主数字 run, 单位 run, 说明 shape, 主数字 shape)。"""
+    num_run = unit_run = desc_shape = num_shape = None
+    for sh in slide.shapes:
+        if not sh.has_text_frame:
+            continue
+        for p in sh.text_frame.paragraphs:
+            for r in p.runs:
+                if r.text == "8.76":
+                    num_run, num_shape = r, sh
+                elif r.text.strip() == "小时 / 年":
+                    unit_run = r
+                elif r.text.startswith("三个 9"):
+                    desc_shape = sh
+    return num_run, unit_run, desc_shape, num_shape
+
+
+def _big_number_slide(**kw):
+    prs = dl.new_deck()
+    return dl.big_number(prs, "99.9% 可用性，翻译成时间", "8.76", "小时 / 年",
+                         "三个 9 意味着一年最多停机 8.76 小时。", 1, 1, **kw)
+
+
+def test_big_number_default_size_unchanged():
+    """默认 size=110：主数字 110pt、单位 36pt、旧几何（数字左/说明右）不变。"""
+    num, unit, desc, num_shape = _big_number_runs(_big_number_slide())
+    assert num.font.size.pt == 110
+    assert unit.font.size.pt == 36
+    assert num_shape.left == Inches(dl.MARGIN)
+    assert num_shape.top == Inches(2.2)
+    assert num_shape.width == Inches(7.2)
+    assert desc.left == Inches(dl.MARGIN + 7.6)
+    assert desc.top == Inches(2.55)
+
+
+def test_big_number_size_150_keynote_layout():
+    """size=150：主数字 150pt、单位按比例 49pt；改堆叠布局——说明移到
+    数字下方（同左缘），数字框不越出内容区右缘。"""
+    num, unit, desc, num_shape = _big_number_runs(_big_number_slide(size=150))
+    assert num.font.size.pt == 150
+    assert unit.font.size.pt == 49          # round(36*150/110)
+    assert desc.left == Inches(dl.MARGIN)
+    assert desc.top > num_shape.top
+    assert num_shape.left + num_shape.width <= Inches(dl.MARGIN + dl.CONTENT_W)
+    # 说明框底边在页脚之上
+    assert desc.top + desc.height < Inches(dl.FOOTER_Y)
+
+
+def test_big_number_size_range_guard():
+    """size 越界（<40 或 >200）直接断言失败，不生成挤爆版式。"""
+    for bad in (39, 201):
+        with pytest.raises(AssertionError):
+            _big_number_slide(size=bad)
