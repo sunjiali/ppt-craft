@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.14.0 — 2026-12-11
+
+Chart internals follow the theme (BACKLOG item 1, closing the v1.5.0
+residual risk):
+
+- `chart_page` now colors every chart-internal element from PALETTE:
+  tick labels / legend / axis title / data labels = `ink`, axis lines =
+  `gray`, major gridlines = `line` (0.75 pt). Before this, only series
+  fills and data labels were set, so axis labels, the unit title and the
+  legend fell back to renderer-default black — on the dark theme they
+  were black-on-near-black and unreadable (confirmed in a before-render).
+- New `_chart_font` helper sets size + color + theme font on chart text
+  (defRPr nodes), writing `a:latin` / `a:ea` / `a:cs` like `set_font`,
+  so Chinese category names follow the theme font too. Legend and axis
+  title are now explicitly 12 pt (previously renderer-default ~18 pt),
+  matching the tick labels.
+- `references/design-spec.md`: the "dark chart labels may be too dark,
+  inspect before delivery" caveat is replaced by the shipped rule.
+
+Verified: purpose-built 1-slide chart decks (2 series, unit, legend) in
+all three themes render-checked in LibreOffice — dark axis labels /
+legend / unit now clearly readable with subtle gridlines; default and
+inkblue-windows show no visible degradation versus the before-renders.
+`check_pptx` PASS on all three and on both example decks (zero WARNs);
+the server-hardware example was regenerated (only `chart1.xml` + the
+embedded-xlsx zip metadata changed) and its chart page render-checked;
+the ai-tools example rebuilt byte-identical at XML level, so it was not
+regenerated. pytest 48 → 51 (parametrized over the three themes: tick /
+legend / axis-title / data-label RGB = theme ink, axis line = gray,
+gridline = line, tick-label ea typeface = theme font).
+
 ## v1.13.0 — 2026-12-10
 
 `big_number` size parameterization (BACKLOG item 1, design-research §6):

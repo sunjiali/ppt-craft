@@ -282,9 +282,34 @@ def cards3(prs, title, cards, page_no, total, kicker=None):
     return s
 
 
+def _chart_font(font, size=12, color="ink"):
+    """给图表内部文字（刻度/图例/数据标签）设主题色 + 主题字体。
+
+    图表文字不走 set_font（那是文本框 run 的），是 defRPr 节点；与
+    set_font 同理要同时写 a:latin / a:ea / a:cs，只写 font.name
+    （= latin）时中文分类名不跟随主题字体。不显式设颜色时渲染器用
+    默认黑字，暗色主题深底上直接不可读（v1.5.0 残余风险，v1.14.0 修）。
+    """
+    font.size = Pt(size)
+    font.color.rgb = PALETTE[color]
+    font.name = FONT_ZH
+    rPr = font._rPr
+    for tag in ("a:latin", "a:ea", "a:cs"):
+        el = rPr.find(qn(tag))
+        if el is None:
+            el = rPr.makeelement(qn(tag), {})
+            rPr.append(el)
+        el.set("typeface", FONT_ZH)
+
+
 def chart_page(prs, title, categories, series, notes, page_no, total,
                kicker=None, source="", unit=""):
-    """原生条形图 + 右侧注解。series=[(系列名, [数值], PALETTE键)]"""
+    """原生条形图 + 右侧注解。series=[(系列名, [数值], PALETTE键)]
+
+    图表内部元素全部跟随当前主题（v1.14.0）：刻度标签/图例/轴标题/
+    数据标签 = ink，轴线 = gray，主网格线 = line。浅色主题下与渲染器
+    默认观感一致（深字 + 灰轴 + 浅网格），暗色主题下不再黑字压深底。
+    """
     s = blank(prs)
     bg_fill(s)
     header(s, title, kicker)
@@ -300,12 +325,23 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     if chart.has_legend:
         chart.legend.position = XL_LEGEND_POSITION.BOTTOM
         chart.legend.include_in_layout = False
+        _chart_font(chart.legend.font)
+    _chart_font(chart.font)   # 兜底：任何未单独设的图表文字都跟随主题
     chart.value_axis.has_title = bool(unit)
     if unit:
-        chart.value_axis.axis_title.text_frame.text = unit
-    chart.category_axis.tick_labels.font.size = Pt(12)
-    chart.value_axis.tick_labels.font.size = Pt(12)
+        tf = chart.value_axis.axis_title.text_frame
+        tf.text = unit
+        for para in tf.paragraphs:
+            for run in para.runs:
+                set_font(run, size=12, color="ink")
+    for axis in (chart.category_axis, chart.value_axis):
+        _chart_font(axis.tick_labels.font)
+        axis.format.line.color.rgb = PALETTE["gray"]
+        axis.format.line.width = Pt(0.75)
     chart.value_axis.has_major_gridlines = True
+    gridline = chart.value_axis.major_gridlines.format.line
+    gridline.color.rgb = PALETTE["line"]
+    gridline.width = Pt(0.75)
     for idx, (_n, _v, ckey) in enumerate(series):
         ser = chart.series[idx]
         ser.format.fill.solid()
@@ -316,8 +352,7 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
         dl.show_value = True
         dl.show_category_name = False
         dl.show_legend_key = False
-        dl.font.size = Pt(12)
-        dl.font.color.rgb = PALETTE["ink"]
+        _chart_font(dl.font)
         dl.position = XL_LABEL_POSITION.OUTSIDE_END
     nx = MARGIN + 8.0
     add_text(s, nx, BODY_TOP + 0.35, CONTENT_W - 8.0, 0.5,

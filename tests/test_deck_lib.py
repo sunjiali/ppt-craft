@@ -618,3 +618,38 @@ def test_big_number_size_range_guard():
     for bad in (39, 201):
         with pytest.raises(AssertionError):
             _big_number_slide(size=bad)
+
+
+# ---------- 图表颜色主题化（v1.14.0） ----------
+
+def _chart_of(slide):
+    return [sh.chart for sh in slide.shapes
+            if getattr(sh, "has_chart", False) and sh.has_chart][0]
+
+
+@pytest.mark.parametrize("theme", ["default", "inkblue-windows", "dark"])
+def test_chart_internals_follow_theme(theme):
+    """三主题下图表内部元素全部取当前主题色：刻度/图例/轴标题/数据标签
+    = ink，轴线 = gray，主网格线 = line；刻度字体 ea 节点 = 主题中文字体。
+    暗色主题即验收核心：轴标签 RGB = 浅色 ink，不再是渲染器默认黑字。"""
+    prs = dl.new_deck(theme=theme)
+    s = dl.chart_page(prs, "两组数据差距拉开到三倍", ["甲类", "乙类"],
+                      [("今年", [12, 28], "secondary"),
+                       ("去年", [9, 20], "accent")],
+                      ["注解"], 1, 1, unit="万件")
+    ch = _chart_of(s)
+    ink, gray, line = (str(dl.PALETTE[k]) for k in ("ink", "gray", "line"))
+    for axis in (ch.category_axis, ch.value_axis):
+        assert str(axis.tick_labels.font.color.rgb) == ink
+        assert axis.tick_labels.font.size.pt == 12
+        assert str(axis.format.line.color.rgb) == gray
+        ea = axis.tick_labels.font._rPr.find(qn("a:ea"))
+        assert ea is not None and ea.get("typeface") == dl.FONT_ZH
+    grid = ch.value_axis.major_gridlines.format.line
+    assert str(grid.color.rgb) == line
+    assert str(ch.legend.font.color.rgb) == ink
+    assert ch.legend.font.size.pt == 12
+    title_run = ch.value_axis.axis_title.text_frame.paragraphs[0].runs[0]
+    assert str(title_run.font.color.rgb) == ink
+    for ser in ch.series:
+        assert str(ser.data_labels.font.color.rgb) == ink
