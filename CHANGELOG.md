@@ -1,5 +1,40 @@
 # Changelog
 
+## v1.15.0 — 2026-12-12
+
+Table auto-pagination beyond 8 rows (BACKLOG item 1):
+
+- `deck_lib.table_page` now splits data rows over 8 into multiple pages
+  (`TABLE_ROWS_PER_PAGE = 8`): every page repeats the header row, titles
+  gain 「（1/N）」 / 「（续 i/N）」, footer page numbers increment, and the
+  footer `total` is corrected by the extra pages — pass `page_no`/`total`
+  as if the table occupied one page. Row height is fixed from the full
+  page, so the short last page does not stretch its rows; banding follows
+  the global row index. Return value: the slide itself for a single page
+  (unchanged), a list of slides when paginated — callers shift later
+  pages' `page_no` by `len(ret) - 1` and can attach notes per page.
+  The single-page render core was extracted to `_table_slide` with
+  identical geometry/fills.
+- `references/design-spec.md` table rule updated (auto-pagination, return
+  contract, page-number offset duty), including the density caveat below.
+
+Verified: a purpose-built 5-slide deck (cover + 20-row table + closing)
+generates 8+8+4 table pages with repeated headers, 「（续 2/3）」/「（续 3/3）」
+titles and footers 2/5 → 4/5; all three table pages render-inspected in
+LibreOffice (no truncation/overlap, banding continuous); `check_pptx`
+PASS with full notes coverage. Regression is byte-level: a ≤8-row
+`table_page` slide XML is SHA-256-identical to v1.14.0's
+(`5bf42d80…`), both example decks still PASS with zero WARNs and rebuild
+slide-XML-identical, so no example was regenerated. pytest 51 → 55
+(parametrized 1/8/9/20 rows: page counts, per-page header + row split,
+no data loss/reorder, continuation titles, footer correction).
+Residual: a full 8-row table page measures 92% content occupancy and
+trips the density WARN — pre-existing (the identical-geometry 8-row
+single page warns the same way; the table bbox is a solid rectangle, so
+the coarse occupancy model over-reads it). PASS is unaffected; the
+expected WARN is now documented in design-spec rather than silenced by
+shrinking row height.
+
 ## v1.14.0 — 2026-12-11
 
 Chart internals follow the theme (BACKLOG item 1, closing the v1.5.0

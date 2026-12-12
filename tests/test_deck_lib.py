@@ -406,6 +406,50 @@ def test_table_page_creates_native_table():
     assert len(tables[0].table.rows) == 3  # 表头 + 2 数据行
 
 
+def _slide_table(slide):
+    tables = [sh for sh in slide.shapes
+              if getattr(sh, "has_table", False) and sh.has_table]
+    assert len(tables) == 1
+    return tables[0].table
+
+
+def _slide_texts(slide):
+    return [sh.text_frame.text for sh in slide.shapes
+            if sh.has_text_frame and sh.text_frame.text]
+
+
+@pytest.mark.parametrize("nrows,expected_pages", [(1, 1), (8, 1), (9, 2), (20, 3)])
+def test_table_page_auto_paginates_over_8_rows(nrows, expected_pages):
+    """v1.15.0：>8 行自动分页（每页 8 行、重复表头）；≤8 行单页且返回 slide 本身。"""
+    prs = dl.new_deck()
+    rows = [[f"行{i + 1}", str(i)] for i in range(nrows)]
+    ret = dl.table_page(prs, "数据一张表看清", ["名称", "数值"], rows, 3, 10)
+    assert len(prs.slides._sldIdLst) == expected_pages
+    if expected_pages == 1:
+        assert not isinstance(ret, list)          # 旧行为：返回 slide
+        slides = [ret]
+    else:
+        assert isinstance(ret, list) and len(ret) == expected_pages
+        slides = ret
+    # 每页都有表头行，数据行数按 8 切分（20 → 8+8+4）
+    assert [len(_slide_table(s).rows) - 1 for s in slides] == \
+        [min(8, nrows - 8 * i) for i in range(expected_pages)]
+    for s in slides:
+        t = _slide_table(s)
+        assert [t.cell(0, j).text for j in range(2)] == ["名称", "数值"]
+    # 数据不丢不重：按页拼回原始顺序
+    flat = [_slide_table(s).cell(i + 1, 0).text
+            for s in slides for i in range(len(_slide_table(s).rows) - 1)]
+    assert flat == [r[0] for r in rows]
+    if expected_pages > 1:
+        # 标题序号/续标记 + 页脚页码递增、total 按多出页数修正（10 → 10+N-1）
+        assert any("（1/%d）" % expected_pages in t for t in _slide_texts(slides[0]))
+        assert any("（续 %d/%d）" % (expected_pages, expected_pages) in t
+                   for t in _slide_texts(slides[-1]))
+        for i, s in enumerate(slides):
+            assert f"{3 + i} / {10 + expected_pages - 1}" in _slide_texts(s)
+
+
 # ---------- 标题质量启发式（v1.11.0） ----------
 
 def _load_checker():

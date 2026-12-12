@@ -448,25 +448,20 @@ def section_divider(prs, number, title, subtitle="", page_no=None, total=None,
     return s
 
 
-def table_page(prs, title, headers, rows, page_no, total, kicker=None,
-               col_widths=None, source=""):
-    """原生表格页：headers=[列名]，rows=[[单元格,...],...]，col_widths 为英寸列表（默认均分）。
+TABLE_ROWS_PER_PAGE = 8   # 单页数据行上限（design-spec 表格规范）；超出自动分页
 
-    用 python-pptx 原生 table（PowerPoint 里可改数改字），表头主色底白字，
-    数据行白/底色交替带（banding），不画假表格、不拼矩形。
-    """
+
+def _table_slide(prs, title, headers, rows, page_no, total, kicker,
+                 widths, source, row_h, band_offset):
+    """画一页表格（表头 + rows 这一片）。table_page 的单页渲染核，
+    几何/填充与 v1.14.0 的 table_page 逐项一致。"""
     s = blank(prs)
     bg_fill(s)
     header(s, title, kicker)
     ncols = len(headers)
-    widths = col_widths or [CONTENT_W / ncols] * ncols
-    assert len(widths) == ncols and abs(sum(widths) - CONTENT_W) < 0.05, \
-        "col_widths 必须与列数一致且总和 = 内容宽 12.0in"
     tx, ty = MARGIN, BODY_TOP + 0.2
     nrows = len(rows) + 1
-    avail = FOOTER_Y - ty - 0.25
     head_h = 0.55
-    row_h = min(0.62, (avail - head_h) / max(1, len(rows)))
     gf = s.shapes.add_table(nrows, ncols, Inches(tx), Inches(ty),
                             Inches(CONTENT_W), Inches(head_h + row_h * len(rows)))
     table = gf.table
@@ -494,11 +489,53 @@ def table_page(prs, title, headers, rows, page_no, total, kicker=None,
     for j, h in enumerate(headers):
         fill_cell(table.cell(0, j), h, FS_CAPTION + 2, "on_deep", True, "deep")
     for i, row in enumerate(rows):
-        band = "card" if i % 2 == 0 else "bg"
+        # banding 按全局行号交替，跨页不跳色（每页 8 行恰为偶数时与页内起算等价，
+        # 写全局号是为了页容量改成奇数时也不断带）
+        band = "card" if (band_offset + i) % 2 == 0 else "bg"
         for j, val in enumerate(row):
             fill_cell(table.cell(i + 1, j), val, FS_CAPTION + 2, "ink", False, band)
     footer(s, page_no, total, note=source)
     return s
+
+
+def table_page(prs, title, headers, rows, page_no, total, kicker=None,
+               col_widths=None, source=""):
+    """原生表格页：headers=[列名]，rows=[[单元格,...],...]，col_widths 为英寸列表（默认均分）。
+
+    用 python-pptx 原生 table（PowerPoint 里可改数改字），表头主色底白字，
+    数据行白/底色交替带（banding），不画假表格、不拼矩形。
+
+    数据行 ≤8：一页，返回该 slide（与 v1.14.0 及之前逐字节一致）。
+    数据行 >8：自动分页，每页 8 行、重复表头，标题加「（1/N）」「（续 i/N）」，
+    返回 slide 列表。page_no/total 按「表格占 1 页」传即可——页脚页码逐页
+    递增、total 自动加上多出的页数；但后续页面的 page_no 需调用方按
+    len(返回值)-1 自行后移（组件改不了已排好的后续页码）。
+    """
+    ncols = len(headers)
+    widths = col_widths or [CONTENT_W / ncols] * ncols
+    assert len(widths) == ncols and abs(sum(widths) - CONTENT_W) < 0.05, \
+        "col_widths 必须与列数一致且总和 = 内容宽 12.0in"
+    rows = list(rows)
+    chunks = [rows[i:i + TABLE_ROWS_PER_PAGE]
+              for i in range(0, len(rows), TABLE_ROWS_PER_PAGE)] or [[]]
+    npages = len(chunks)
+    # 行高按满页（8 行）定，末页行数少也不放大，跨页行高一致；
+    # ≤8 行时与旧公式 min(0.62, 可用高/行数) 完全相同
+    avail = FOOTER_Y - (BODY_TOP + 0.2) - 0.25
+    row_h = min(0.62, (avail - 0.55) / max(1, min(len(rows), TABLE_ROWS_PER_PAGE)))
+    slides = []
+    for i, chunk in enumerate(chunks):
+        if npages == 1:
+            page_title = title
+        elif i == 0:
+            page_title = f"{title}（1/{npages}）"
+        else:
+            page_title = f"{title}（续 {i + 1}/{npages}）"
+        slides.append(_table_slide(
+            prs, page_title, headers, chunk,
+            page_no + i, total + npages - 1, kicker, widths, source,
+            row_h, band_offset=i * TABLE_ROWS_PER_PAGE))
+    return slides[0] if npages == 1 else slides
 
 
 def vs_page(prs, title, left, right, page_no, total, kicker=None):

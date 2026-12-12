@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.14.0
+version: 1.15.0
 license: MIT
 ---
 
@@ -58,7 +58,7 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 ### 3. 版式选型
 从 `scripts/deck_lib.py` 的版式组件里选，每页只用一种主版式：
 封面（另有 cover_hero 大字变体，标题 ≤18 字、只要一句副题时用）/ 目录 /
-章节过渡（可带 sections 章节进度圆点）/ 左文右图 / 上标题下三卡 / 原生表格页 / 对比页 /
+章节过渡（可带 sections 章节进度圆点）/ 左文右图 / 上标题下三卡 / 原生表格页（数据行 >8 自动分页、重复表头）/ 对比页 /
 图表页（原生图表+右侧注解）/ 大数字页（size 参数：默认 110 pt，演讲型可传 150 keynote 档）/ 全幅图片页 / 图文侧栏页 / 四宫格图页 /
 时间线页 / 大引言页 / KPI 指标带页 / 结尾页。图片一律走 `add_image_cover`
 裁剪填充，不许拉伸贴图。
@@ -151,4 +151,4 @@ cd ~/workspace/custom-skills/ppt-craft
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页）
