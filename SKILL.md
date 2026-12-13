@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.15.0
+version: 1.16.0
 license: MIT
 ---
 
@@ -145,7 +145,7 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/design-research.md` — 优质 PPT 调研（Duarte / Presentation Zen / Airbnb 与 Sequoia / 咨询风 / 2026 趋势 / 苹果 keynote）：每条「原则 → 改法 → 来源」，v1.9.0 起的设计系统升级依据
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
-- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、页脚、XML 层转场）
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）

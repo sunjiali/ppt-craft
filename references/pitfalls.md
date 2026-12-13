@@ -73,6 +73,22 @@
   不报错 + 校验器正反用例」，**PowerPoint 实机放映效果未验**；正式演讲前
   请在 PowerPoint 里放映一遍确认。
 
+## 12. 母版/版式层 python-pptx 只有只读面（v1.16.0 实测）
+
+- `SlideMaster.shapes` / `SlideLayout.shapes` 是只读序列（无 `add_textbox`
+  等方法）；`Slide.follow_master_background` 文档说可赋值，1.0.2 实测
+  无 setter。母版背景填充可写（`master.background.fill`），其余都要
+  XML 层动手：继承母版背景 = 删单页 `p:cSld/p:bg`；版式层加形状 =
+  把构造好的 `<p:sp>` 挂进版式 `spTree`；新增版式 = 克隆 Blank 版式
+  part（新 partname + 与母版双向 rel + 母版 `sldLayoutIdLst` 注册，
+  缺一渲染器找不到版式）。deck_lib 的 `_ensure_content_layout` 是现成实现。
+- `p:cSld` 的 `showMasterSp="0"`（隐藏母版图形）LibreOffice 24.2 实测
+  忽略——封面照样印出母版/版式页脚。无页脚页与内容页靠**不同版式**
+  区分，不要指望这个属性。
+- 版式层 `a:fld type="slidenum"` 页码域 LibreOffice 按实际页序求值
+  （实测 1/3、3/3 正确）；域的缓存文本 `‹#›` 只在不求值的渲染器里
+  露出。PowerPoint 实机未验（本机无 PowerPoint），属标准 OOXML 域。
+
 ## 来源
 
 - a:ea 东亚字体节点与顺序、16:9 三套等价尺寸（Inches 13.333×7.5 / 960×540pt /

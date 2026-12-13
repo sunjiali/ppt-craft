@@ -1,5 +1,60 @@
 # Changelog
 
+## v1.16.0 — 2026-12-13
+
+Slide-master background and layout footer (BACKLOG item 1):
+
+- Background is masterized: `new_deck` writes the theme `bg` into the
+  slide master; content slides inherit it (single-slide `p:bg` removed)
+  and deep pages override with a per-slide `p:bg`. `bg_fill` no longer
+  draws a full-slide rectangle — same color as the master means
+  "inherit", any other color writes the slide background. On an
+  external `Presentation()` whose master was never set, `bg_fill`
+  still writes the slide background as a fallback.
+- The standard footer ("current / total", bottom right) moved into a
+  cloned layout, `ppt-craft-content`: the page number is an
+  `a:fld type="slidenum"` field evaluated by the renderer in actual
+  slide order, and `footer()` refreshes the layout's static
+  " / total" text (last call wins deck-wide). `footer()`'s `page_no`
+  argument is kept for call compatibility but no longer decides the
+  displayed number — a wrong `page_no` can no longer print a wrong
+  footer. Calling `footer()` on a plain Blank slide switches that
+  slide onto the content layout. Cover/closing stay on Blank with no
+  footer (LibreOffice 24.2 ignores `showMasterSp`, measured, so layout
+  separation is the mechanism that works in both renderers).
+- Still per-slide by design: the footer source note (differs per page,
+  now drawn only when non-empty instead of an always-present empty
+  textbox) and the variant page numbers of `image_side` /
+  `section_divider` / `quote_page` / `image_full` (position/color
+  follow the layout).
+- `check_pptx` gained a master-surface check: master background color
+  and the content-layout footer field/colors, reported on one summary
+  line; pre-v1.16 decks without the structure get no new WARNs.
+- `references/pitfalls.md` §12 records the measured python-pptx limits
+  (read-only master/layout shapes, `follow_master_background` has no
+  setter in 1.0.2, layout-part cloning recipe, `showMasterSp` ignored
+  by LibreOffice).
+
+Verified: same-content 5-slide deck before/after — shape counts
+cover 5→4, toc 11→8, bullets 8→5, chart 8→6, closing 3→2; LibreOffice
+renders differ only in the rightmost 1px edge column (the old
+rectangle's antialiased edge) plus footer glyph antialiasing, footer
+position pixel-identical in crop comparison. Both example decks
+regenerated: `check_pptx` PASS with zero WARNs, extracted text
+identical to v1.15.0 renders, per-page pixel diff exactly one edge
+column (0.094% at 80 dpi). Dark and inkblue-windows decks render with
+correct master background and readable layout footer. pytest 55 → 59
+(master background + layout footer structure, note-only-when-nonempty
++ layout switching, external-Presentation fallback, shape-count
+baseline; table-pagination and theme tests updated to the new footer/
+background contract).
+Residual: PowerPoint itself is not available on this machine, so the
+layout clone and `slidenum` field are verified in LibreOffice +
+python-pptx reopen only — both are standard OOXML, but a PowerPoint
+open-check before a formal talk remains advisable. Decks that mix
+themes in one file are still unsupported (theme state is process-level,
+unchanged).
+
 ## v1.15.0 — 2026-12-12
 
 Table auto-pagination beyond 8 rows (BACKLOG item 1):

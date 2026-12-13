@@ -9,11 +9,17 @@ from pptx.util import Inches, Pt, Emu
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.oxml.ns import qn
+from pptx.enum.dml import MSO_FILL
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import qn, nsdecls
+from pptx.opc.constants import CONTENT_TYPE as _CT, RELATIONSHIP_TYPE as _RT
+from pptx.parts.slide import SlideLayoutPart
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION
 import copy
 import math
+import uuid
+from xml.sax.saxutils import quoteattr
 
 # ---------- 画布与网格（英寸） ----------
 SLIDE_W, SLIDE_H = 13.333, 7.5
@@ -97,11 +103,129 @@ def new_deck(theme="default"):
     prs.slide_width = Inches(SLIDE_W)   # 必须手动设：默认是 4:3
     prs.slide_height = Inches(SLIDE_H)
     prs.core_properties.keywords = f"ppt-craft-theme:{THEME_NAME}"
+    # 背景母版化（v1.16.0）：主题 bg 写进 slide master，内容页继承、
+    # 不再每页画整页背景矩形；深色页用单页 p:bg 覆盖（见 bg_fill）。
+    master_bg = prs.slide_masters[0].background.fill
+    master_bg.solid()
+    master_bg.fore_color.rgb = PALETTE["bg"]
     return prs
 
 
+def _master_bg_rgb(master):
+    fill = master.background.fill
+    if fill.type == MSO_FILL.SOLID:
+        return fill.fore_color.rgb
+    return None
+
+
+def _inherit_master_bg(slide):
+    """母版背景已是当前主题 bg 时，删掉单页 p:bg 改为继承母版。
+    python-pptx 的 follow_master_background 只有 getter（1.0.2 实测无
+    setter），只能 XML 层删 p:bg。母版没设好（外部 Presentation()）
+    时不动单页，bg_fill 会显式写单页背景兜底。"""
+    if _master_bg_rgb(slide.slide_layout.slide_master) != PALETTE["bg"]:
+        return
+    cSld = slide._element.find(qn("p:cSld"))
+    bg = cSld.find(qn("p:bg"))
+    if bg is not None:
+        cSld.remove(bg)
+
+
 def blank(prs):
-    return prs.slides.add_slide(prs.slide_layouts[6])
+    """无页脚的空白页（封面/深色页/自定义页）：用模板 Blank 版式。"""
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    _inherit_master_bg(s)
+    return s
+
+
+# ---------- 页脚母版化（v1.16.0） ----------
+# 标准页脚（右下「当前页 / 总页数」）不再每页画文本框，而是装进一个
+# 克隆自 Blank 的专用版式 ppt-craft-content：页码是 a:fld slidenum 域
+# （渲染器按实际页序求值），「/ 总页数」是版式里的静态文本，由
+# footer() 按 total 刷新——全 deck 只改一处。封面/结尾等无页脚页继续
+# 用 Blank 版式（实测 LibreOffice 忽略 cSld 的 showMasterSp，靠版式
+# 区分才是两渲染器都成立的做法）。页脚来源注（note）逐页不同，
+# 仍是单页文本框，但只在非空时才画。
+CONTENT_LAYOUT_NAME = "ppt-craft-content"
+_PAGENO_SHAPE_NAME = "ppt-craft-pageno"
+
+
+def _pageno_sp_xml(shape_id, total_text):
+    """版式层页码文本框的 <p:sp>：几何/字号/颜色与旧版单页页脚逐项一致。"""
+    rpr = (f'<a:rPr sz="{FS_FOOT * 100}" b="0">'
+           f'<a:solidFill><a:srgbClr val="{PALETTE["gray"]}"/></a:solidFill>'
+           f'<a:latin typeface={quoteattr(FONT_ZH)}/>'
+           f'<a:ea typeface={quoteattr(FONT_ZH)}/>'
+           f'<a:cs typeface={quoteattr(FONT_ZH)}/></a:rPr>')
+    return parse_xml(
+        f'<p:sp {nsdecls("a", "p", "r")}>'
+        f'<p:nvSpPr><p:cNvPr id="{shape_id}" name="{_PAGENO_SHAPE_NAME}"/>'
+        f'<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+        f'<p:spPr><a:xfrm>'
+        f'<a:off x="{Inches(SLIDE_W - MARGIN - 1.0)}" y="{Inches(FOOTER_Y)}"/>'
+        f'<a:ext cx="{Inches(1.0)}" cy="{Inches(0.3)}"/></a:xfrm>'
+        f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
+        f'<p:txBody><a:bodyPr wrap="square" anchor="t" '
+        f'lIns="0" rIns="0" tIns="0" bIns="0"><a:spAutoFit/></a:bodyPr>'
+        f'<a:lstStyle/><a:p><a:pPr algn="r">'
+        f'<a:lnSpc><a:spcPct val="115000"/></a:lnSpc>'
+        f'<a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr>'
+        f'<a:fld id="{{{uuid.uuid4()}}}" type="slidenum">{rpr}'
+        f'<a:t>‹#›</a:t></a:fld>'
+        f'<a:r>{rpr}<a:t>{total_text}</a:t></a:r>'
+        f'</a:p></p:txBody></p:sp>')
+
+
+def _find_pageno_sp(layout):
+    for sp in layout.shapes._spTree.findall(qn("p:sp")):
+        cNvPr = sp.find(qn("p:nvSpPr")).find(qn("p:cNvPr"))
+        if cNvPr.get("name") == _PAGENO_SHAPE_NAME:
+            return sp
+    return None
+
+
+def _ensure_content_layout(master, package, total=None):
+    """取（或首次克隆安装）带页脚的内容版式；total 给出时刷新总页数
+    与页脚颜色/字体（主题切换后旧版式不留旧色）。"""
+    for layout in master.slide_layouts:
+        if layout.name == CONTENT_LAYOUT_NAME:
+            sp = _find_pageno_sp(layout)
+            if sp is not None and total is not None:
+                fresh = _pageno_sp_xml(
+                    int(sp.find(qn("p:nvSpPr")).find(qn("p:cNvPr")).get("id")),
+                    f" / {total}")
+                sp.getparent().replace(sp, fresh)
+            return layout
+    # python-pptx 对版式形状只有只读面（LayoutShapes 无 add_*），
+    # 克隆 Blank 版式 part 是唯一能新增版式的路：新 part + 双向 rel
+    # + 母版 sldLayoutIdLst 注册，缺一渲染器就找不到版式。
+    blank_layout = master.slide_layouts[6]
+    part = SlideLayoutPart(
+        package.next_partname("/ppt/slideLayouts/slideLayout%d.xml"),
+        _CT.PML_SLIDE_LAYOUT, package, copy.deepcopy(blank_layout._element))
+    layout = part.slide_layout
+    layout._element.cSld.set("name", CONTENT_LAYOUT_NAME)
+    rId = master.part.relate_to(part, _RT.SLIDE_LAYOUT)
+    part.relate_to(master.part, _RT.SLIDE_MASTER)
+    lst = master._element.sldLayoutIdLst
+    next_id = max(int(el.get("id")) for el in lst) + 1
+    el = lst.makeelement(qn("p:sldLayoutId"), {"id": str(next_id)})
+    el.set(qn("r:id"), rId)
+    lst.append(el)
+    ids = [int(c.get("id")) for c in
+           layout.shapes._spTree.iter(qn("p:cNvPr"))]
+    layout.shapes._spTree.append(
+        _pageno_sp_xml(max(ids, default=1) + 1,
+                       f" / {total}" if total is not None else " / –"))
+    return layout
+
+
+def _content_slide(prs):
+    """带标准页脚的内容页：用 ppt-craft-content 版式建页。"""
+    layout = _ensure_content_layout(prs.slide_masters[0], prs.part.package)
+    s = prs.slides.add_slide(layout)
+    _inherit_master_bg(s)
+    return s
 
 
 def set_font(run, size=FS_BODY, bold=False, color="ink", name=None):
@@ -162,15 +286,38 @@ def rect(slide, x, y, w, h, fill="primary", line=None):
 
 
 def bg_fill(slide, color="bg"):
-    rect(slide, 0, 0, SLIDE_W, SLIDE_H, fill=color)
+    """设整页背景（不再画整页矩形）：与母版背景同色时删单页 p:bg
+    改为继承母版（整 deck 改背景只改母版一处）；异色（深色页）写
+    单页 p:bg 覆盖。母版没设过（外部 Presentation()）时同色也写
+    单页 p:bg 兜底，观感与旧版一致。"""
+    rgb = PALETTE[color] if isinstance(color, str) else color
+    if _master_bg_rgb(slide.slide_layout.slide_master) == rgb:
+        cSld = slide._element.find(qn("p:cSld"))
+        bg = cSld.find(qn("p:bg"))
+        if bg is not None:
+            cSld.remove(bg)
+        return
+    fill = slide.background.fill
+    fill.solid()
+    fill.fore_color.rgb = rgb
 
 
 def footer(slide, page_no, total, note=""):
-    add_text(slide, MARGIN, FOOTER_Y, 9.5, 0.3,
-             [(note, dict(size=FS_FOOT, color="gray"))])
-    add_text(slide, SLIDE_W - MARGIN - 1.0, FOOTER_Y, 1.0, 0.3,
-             [(f"{page_no} / {total}", dict(size=FS_FOOT, color="gray"))],
-             align=PP_ALIGN.RIGHT)
+    """标准页脚：页码在版式层（slidenum 域按实际页序渲染，page_no
+    参数保留兼容旧调用、不再决定显示值——传错也不再印错页码）；
+    本函数只做两件事：确保本页在 ppt-craft-content 版式上并把版式
+    里的总页数刷新为 total（全 deck 共用，最后一次调用为准），
+    以及 note 非空时画左下来源注（逐页不同，仍是单页文本框）。"""
+    master = slide.slide_layout.slide_master
+    layout = _ensure_content_layout(master, slide.part.package, total=total)
+    if slide.slide_layout.name != CONTENT_LAYOUT_NAME:
+        for rel in list(slide.part.rels.values()):
+            if rel.reltype == _RT.SLIDE_LAYOUT:
+                slide.part.drop_rel(rel.rId)
+        slide.part.relate_to(layout.part, _RT.SLIDE_LAYOUT)
+    if note:
+        add_text(slide, MARGIN, FOOTER_Y, 9.5, 0.3,
+                 [(note, dict(size=FS_FOOT, color="gray"))])
 
 
 def header(slide, title, kicker=None):
@@ -226,7 +373,7 @@ def cover_hero(prs, title, subtitle, meta=""):
 
 
 def toc(prs, items, page_no, total, title="目录"):
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title)
     y = BODY_TOP + 0.25
@@ -244,7 +391,7 @@ def toc(prs, items, page_no, total, title="目录"):
 
 def bullets(prs, title, points, page_no, total, kicker=None, side=None):
     """左文右图版式：points=[(小标题, 正文)]；side 为可选的右侧图示绘制回调。"""
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     text_w = 6.9 if side else CONTENT_W
@@ -264,7 +411,7 @@ def bullets(prs, title, points, page_no, total, kicker=None, side=None):
 
 def cards3(prs, title, cards, page_no, total, kicker=None):
     """三卡版式：cards=[(卡标题, 大字/图示位, 说明)]"""
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     cw, gap, y, h = 3.84, 0.24, BODY_TOP + 0.25, 4.55
@@ -310,7 +457,7 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     数据标签 = ink，轴线 = gray，主网格线 = line。浅色主题下与渲染器
     默认观感一致（深字 + 灰轴 + 浅网格），暗色主题下不再黑字压深底。
     """
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     cd = CategoryChartData()
@@ -379,7 +526,7 @@ def big_number(prs, title, number, unit, desc, page_no, total, kicker=None,
     """
     assert 40 <= size <= 200, "size 须在 40–200 pt 之间（默认 110，keynote 档 150）"
     unit_size = round(36 * size / 110)
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     runs = [[(number, dict(size=size, color="accent", bold=True)),
@@ -455,7 +602,7 @@ def _table_slide(prs, title, headers, rows, page_no, total, kicker,
                  widths, source, row_h, band_offset):
     """画一页表格（表头 + rows 这一片）。table_page 的单页渲染核，
     几何/填充与 v1.14.0 的 table_page 逐项一致。"""
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     ncols = len(headers)
@@ -543,7 +690,7 @@ def vs_page(prs, title, left, right, page_no, total, kicker=None):
 
     左栏辅色头、右栏强调色头，要点条数两边尽量对齐（版式规范见 design-spec）。
     """
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     cw, y, h = 5.72, BODY_TOP + 0.25, 4.55
@@ -677,7 +824,7 @@ def gallery4(prs, title, items, page_no, total, kicker=None):
     """四宫格图页：items = [(图片路径, caption), ...] 恰好 4 项，2×2 排列。
     每格图片 cover-crop 填充（格子 5.85×2.02in），下方一行 caption（≤ 一行）。"""
     assert len(items) == 4, "gallery4 需要恰好 4 项 (图片, caption)"
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     gap, img_h, cap_h = 0.30, 2.02, 0.34
@@ -705,7 +852,7 @@ def timeline_page(prs, title, events, page_no, total, kicker=None):
     """
     n = len(events)
     assert 2 <= n <= 6, "timeline_page 节点数须在 2–6 之间"
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     axis_y = 3.05
@@ -778,7 +925,7 @@ def kpi_band(prs, title, kpis, page_no, total, kicker=None, source="", points=No
     assert 3 <= n <= 5, "kpi_band 指标数须在 3–5 之间"
     if points is not None:
         assert len(points) <= 2, "kpi_band 组合模式要点 ≤2 条，更多请拆页"
-    s = blank(prs)
+    s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     band_y = 2.55 if points is None else 2.0

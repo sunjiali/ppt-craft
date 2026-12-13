@@ -140,8 +140,8 @@ def test_default_theme_is_legacy_behavior():
     assert str(dl.PALETTE["bg"]) == "FAFAF7"
     assert dl.FONT_ZH == "Noto Sans CJK SC"
     s = dl.cover(prs, "标题", "副题")
-    bg = s.shapes[0]
-    assert str(bg.fill.fore_color.rgb) == "1B2A4A"   # 封面底 = deep = 原 primary
+    # v1.16.0 起封面底是单页 p:bg 覆盖（不再是整页矩形形状）
+    assert str(s.background.fill.fore_color.rgb) == "1B2A4A"   # deep = 原 primary
     assert "ppt-craft-theme:default" in (prs.core_properties.keywords or "")
 
 
@@ -150,8 +150,8 @@ def test_dark_theme_applies_and_marks():
     assert dl.THEME_NAME == "dark"
     assert str(dl.PALETTE["bg"]) == "15171C"
     s = dl.cover(prs, "标题", "副题")
-    assert str(s.shapes[0].fill.fore_color.rgb) == "0C0E11"   # deep
-    title_run = s.shapes[2].text_frame.paragraphs[0].runs[0]
+    assert str(s.background.fill.fore_color.rgb) == "0C0E11"   # deep（单页 p:bg）
+    title_run = s.shapes[1].text_frame.paragraphs[0].runs[0]
     assert str(title_run.font.color.rgb) == "EDEEF0"          # on_deep
     assert "ppt-craft-theme:dark" in (prs.core_properties.keywords or "")
 
@@ -418,6 +418,16 @@ def _slide_texts(slide):
             if sh.has_text_frame and sh.text_frame.text]
 
 
+def _layout_pageno_text(prs):
+    """内容版式页脚形状的全部文本（fld 占位 + 静态 total）。"""
+    for layout in prs.slide_layouts:
+        if layout.name == dl.CONTENT_LAYOUT_NAME:
+            sp = dl._find_pageno_sp(layout)
+            assert sp is not None
+            return "".join(t.text or "" for t in sp.iter(qn("a:t")))
+    raise AssertionError("无 ppt-craft-content 版式")
+
+
 @pytest.mark.parametrize("nrows,expected_pages", [(1, 1), (8, 1), (9, 2), (20, 3)])
 def test_table_page_auto_paginates_over_8_rows(nrows, expected_pages):
     """v1.15.0：>8 行自动分页（每页 8 行、重复表头）；≤8 行单页且返回 slide 本身。"""
@@ -446,8 +456,11 @@ def test_table_page_auto_paginates_over_8_rows(nrows, expected_pages):
         assert any("（1/%d）" % expected_pages in t for t in _slide_texts(slides[0]))
         assert any("（续 %d/%d）" % (expected_pages, expected_pages) in t
                    for t in _slide_texts(slides[-1]))
-        for i, s in enumerate(slides):
-            assert f"{3 + i} / {10 + expected_pages - 1}" in _slide_texts(s)
+        # v1.16.0 起页码在版式层：slidenum 域按实际页序渲染，
+        # 版式静态文本只带修正后的 total（10 → 10+N-1）
+        for s in slides:
+            assert s.slide_layout.name == dl.CONTENT_LAYOUT_NAME
+        assert _layout_pageno_text(prs) == f"‹#› / {10 + expected_pages - 1}"
 
 
 # ---------- 标题质量启发式（v1.11.0） ----------
@@ -697,3 +710,67 @@ def test_chart_internals_follow_theme(theme):
     assert str(title_run.font.color.rgb) == ink
     for ser in ch.series:
         assert str(ser.data_labels.font.color.rgb) == ink
+
+
+# ---------- 背景/页脚母版化（v1.16.0） ----------
+
+def test_master_background_and_layout_footer():
+    """背景进母版、页脚进内容版式：内容页继承母版背景且单页无
+    背景/页码形状；封面走 Blank 版式无页脚、深色底是单页 p:bg。"""
+    prs = dl.new_deck()
+    master = prs.slide_masters[0]
+    assert str(master.background.fill.fore_color.rgb) == "FAFAF7"
+    dl.cover(prs, "封面", "副题")
+    s = dl.bullets(prs, "结论先行标题", [("小标题", "正文")], 2, 3)
+    dl.closing(prs, "结尾一", "结尾二")
+    cover_s, closing_s = prs.slides[0], prs.slides[2]
+    assert cover_s.slide_layout.name == "Blank"
+    assert closing_s.slide_layout.name == "Blank"
+    assert str(cover_s.background.fill.fore_color.rgb) == "1B2A4A"
+    assert s.slide_layout.name == dl.CONTENT_LAYOUT_NAME
+    assert s.follow_master_background is True
+    assert not any(" / " in t for t in _slide_texts(s))   # 页码不在单页
+    assert _layout_pageno_text(prs) == "‹#› / 3"
+    layout = [l for l in prs.slide_layouts
+              if l.name == dl.CONTENT_LAYOUT_NAME][0]
+    fld = dl._find_pageno_sp(layout).find(".//" + qn("a:fld"))
+    assert fld is not None and fld.get("type") == "slidenum"
+
+
+def test_footer_note_only_when_nonempty_and_switches_layout():
+    """note 非空才画来源注；footer() 用在 Blank 自定义页上会把该页
+    切到内容版式（旧调用方式不失效）。"""
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    dl.footer(s, 1, 2)
+    assert s.slide_layout.name == dl.CONTENT_LAYOUT_NAME
+    assert len(s.shapes) == 0                # 无 note → 单页零页脚形状
+    dl.footer(s, 1, 2, note="来源：示例")
+    assert _slide_texts(s) == ["来源：示例"]
+    assert _layout_pageno_text(prs) == "‹#› / 2"
+
+
+def test_bg_fill_external_presentation_fallback():
+    """外部 Presentation()（母版没设背景）上 bg_fill 写单页 p:bg 兜底，
+    不画整页矩形、观感与旧版一致。"""
+    from pptx import Presentation
+    dl.new_deck()                            # 复位 default 主题状态
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    dl.bg_fill(s)
+    assert str(s.background.fill.fore_color.rgb) == "FAFAF7"
+    assert len(s.shapes) == 0
+
+
+def test_masterized_shape_counts():
+    """形状计数基线（v1.15.0 同内容：封面 5 / 目录 11 / 要点 8 /
+    图表 8 / 结尾 3）：背景矩形与单页页脚消失后逐页下降。"""
+    prs = dl.new_deck()
+    dl.cover(prs, "封面标题", "副题", "meta")
+    dl.toc(prs, [("甲", "说明"), ("乙", "说明")], 2, 5)
+    dl.bullets(prs, "内容页标题", [("小标题", "正文")], 3, 5)
+    dl.chart_page(prs, "图表页标题", ["A", "B"],
+                  [("系列", [1, 2], "secondary")], ["注解"], 4, 5,
+                  source="来源：示例")
+    dl.closing(prs, "结尾一", "结尾二")
+    assert [len(s.shapes) for s in prs.slides] == [4, 8, 5, 6, 2]

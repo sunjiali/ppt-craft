@@ -3,7 +3,8 @@
 字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/ 备注覆盖（v1.7.0）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
-页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）。
+页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
+母版面（v1.16.0：母版背景色与内容版式页脚 slidenum 域，旧 deck 无此结构不报）。
 
 用法：check_pptx.py <file.pptx> [--expect-pages N]
 退出码：0 = PASS（可含 WARN），1 = FAIL。
@@ -469,6 +470,49 @@ def detect_theme(prs):
     return None
 
 
+def check_master(prs, palette_hex, warns):
+    """母版面检查（v1.16.0）：背景已母版化、标准页脚在内容版式层，
+    单页形状扫描看不到它们，这里补查。只在结构存在时查（旧 deck /
+    外部文件无 ppt-craft-content 版式、母版背景非实色时不报，
+    保持旧 deck 零 WARN 基线）。返回汇总行文本。"""
+    master = prs.slide_masters[0]
+    bg_hex = None
+    try:
+        if master.background.fill.type is not None and \
+                int(master.background.fill.type) == 1:
+            bg_hex = rgb_hex(master.background.fill.fore_color)
+    except Exception:
+        pass
+    if bg_hex and palette_hex is not None and bg_hex not in palette_hex:
+        warns.append(f"母版背景 #{bg_hex} 不在主题色板内")
+    footer_desc = "无内容版式页脚"
+    for layout in master.slide_layouts:
+        if layout.name != "ppt-craft-content":
+            continue
+        pageno = None
+        for sp in layout.shapes._spTree.findall(qn("p:sp")):
+            cNvPr = sp.find(qn("p:nvSpPr")).find(qn("p:cNvPr"))
+            if cNvPr.get("name") == "ppt-craft-pageno":
+                pageno = sp
+        if pageno is None:
+            warns.append("ppt-craft-content 版式缺 ppt-craft-pageno 页脚形状")
+            footer_desc = "内容版式缺页脚形状"
+            break
+        fld = pageno.find(".//" + qn("a:fld"))
+        if fld is None or fld.get("type") != "slidenum":
+            warns.append("版式页脚缺 slidenum 页码域（页码不会按页序渲染）")
+        total_text = "".join(t.text or "" for t in
+                             pageno.findall(".//" + qn("a:r") + "/" + qn("a:t")))
+        for srgb in pageno.findall(".//" + qn("a:srgbClr")):
+            hexv = srgb.get("val")
+            if palette_hex is not None and hexv not in palette_hex:
+                warns.append(f"版式页脚颜色 #{hexv} 不在主题色板内")
+                break
+        footer_desc = f"内容版式页脚「‹#›{total_text}」"
+        break
+    return f"母版背景 {'#' + bg_hex if bg_hex else '未设实色'} · {footer_desc}"
+
+
 def main():
     path = sys.argv[1]
     expect = None
@@ -540,6 +584,7 @@ def main():
     print(f"文件: {path}")
     print(f"页数: {n} | 画布: {prs.slide_width / 914400:.3f} x {prs.slide_height / 914400:.3f} in")
     print(f"主题: {theme}（来源：{theme_src}）")
+    print(check_master(prs, palette_hex, warns))
     print(f"备注覆盖: {notes_covered} / {n}")
     occ_parts = [f"p{i} {ratio * 100:.0f}%" + ("（关键页）" if key else "")
                  for i, (ratio, key) in enumerate(occ_summary, 1)]
