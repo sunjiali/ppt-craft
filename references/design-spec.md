@@ -104,6 +104,23 @@
   来源写页脚；融资场景的 TAM/SAM/SOM 必须自下而上测算
   （客户数 × 价格 × 频次），不许拿自上而下的行业总数充数。
 
+## 图标形状库（v1.17.0 新增）
+
+- `deck_lib.icon(slide, name, x, y, size=0.34, color="secondary",
+  cutout="bg")`：8 个图标 check / warning / arrow / gear / star /
+  clock / info / cross，全部 MSO autoshapes 拼画（check 为 freeform
+  多边形对勾），只从 PALETTE 取色、不引外部图片——跟随主题、PowerPoint
+  里可改色。内部细节用 cutout 色镂空：在卡面上传 `cutout="card"`、
+  深色页上传 `cutout="deep"`，与底面同色才干净。
+- 接入：`bullets(..., icons=[...])` 逐条替换小方块标记（单个字符串 =
+  每条同图标，元素 None 回退方块）；`cards3(..., icons=[...])` 图标在
+  卡片右上角、颜色跟随顶条。warning/cross 恒 accent 警示色，其余
+  secondary。不传 icons 时输出与旧版逐形状一致。
+- 用法纪律：图标表达「性质」（通过/风险/方向/设置/亮点/时间/说明/
+  否定），一页内语义一致；不要为了装饰每条都换图标，性质相同时用
+  同一图标或干脆保留小方块。最小可辨尺寸 0.3in（要点标记档），
+  再小星芒/齿形先糊。
+
 ## 主题预设（v1.5.0 新增）
 
 主题 = 配色 + 中英文字体一组预设，`new_deck(theme=...)` 选择，组件全部从

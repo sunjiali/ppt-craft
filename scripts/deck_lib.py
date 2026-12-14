@@ -334,6 +334,134 @@ def header(slide, title, kicker=None):
                  [(title, dict(size=FS_TITLE, color="primary", bold=True))])
 
 
+# ---------- 图标形状库（v1.17.0） ----------
+# 全部用 MSO autoshapes（+ check 的 freeform 多边形）拼画，只从 PALETTE
+# 取色、不引外部图片——图标因此跟随主题、PowerPoint 里可改色可缩放，
+# 也不会像图标字体那样在缺字体的机器上变方框。每个图标占 size×size
+# 的正方形盒（左上角 x, y），内部细节（对勾/感叹号/表针等）用 cutout
+# 色「镂空」：默认 bg，在卡片上（card 底）或深色页（deep 底）上调用时
+# 传 cutout="card" / "deep" 与底面同色，镂空才干净。
+ICON_NAMES = ("check", "warning", "arrow", "gear",
+              "star", "clock", "info", "cross")
+# 语义警示色：bullets/cards3 里 warning/cross 自动用 accent，
+# 其余图标跟随版式标记色（secondary / 卡片顶条色）。
+_ICON_ALERT = ("warning", "cross")
+
+
+def _icon_shape(slide, mso, x, y, w, h, fill, name, adj=None):
+    sp = slide.shapes.add_shape(mso, Inches(x), Inches(y), Inches(w), Inches(h))
+    sp.name = name
+    if adj is not None:
+        for i, v in enumerate(adj):
+            try:
+                sp.adjustments[i] = v
+            except Exception:
+                pass    # 个别形状在某些渲染器下 adjustment 个数不同，不致命
+    if fill is None:
+        sp.fill.background()
+    else:
+        sp.fill.solid()
+        sp.fill.fore_color.rgb = PALETTE[fill] if isinstance(fill, str) else fill
+    sp.line.fill.background()
+    sp.shadow.inherit = False
+    return sp
+
+
+def icon(slide, name, x, y, size=0.34, color="secondary", cutout="bg"):
+    """在 (x, y) 处画一个 size 英寸见方的主题色图标，返回形状列表。
+
+    name ∈ ICON_NAMES：check（圆+对勾）/ warning（三角+感叹号）/
+    arrow（右箭头）/ gear（九齿齿轮）/ star（五角星）/ clock（表盘+
+    表针）/ info（圆+i）/ cross（×）。color/cutout 为 PALETTE 键
+    （或 RGBColor）。形状命名 ppt-craft-icon-<name>（复合图标的其余
+    部件为 -part 后缀），便于校验与测试定位。"""
+    if name not in ICON_NAMES:
+        raise ValueError(f"未知图标 {name!r}，可选：{list(ICON_NAMES)}")
+    assert 0.12 <= size <= 2.0, "图标 size 须在 0.12–2.0in（要点标记 0.3、卡片 0.42）"
+    s, tag = size, f"ppt-craft-icon-{name}"
+    part = tag + "-part"
+    if name == "check":
+        shapes = [_icon_shape(slide, MSO_SHAPE.OVAL, x, y, s, s, color, tag)]
+        # MSO 没有对勾 autoshape：freeform 多边形画粗对勾（单位盒坐标）
+        pts = [(0.22, 0.50), (0.42, 0.72), (0.80, 0.28),
+               (0.69, 0.19), (0.42, 0.52), (0.31, 0.41)]
+        fb = slide.shapes.build_freeform(
+            Inches(x + pts[0][0] * s), Inches(y + pts[0][1] * s))
+        fb.add_line_segments(
+            [(Inches(x + px * s), Inches(y + py * s)) for px, py in pts[1:]],
+            close=True)
+        tick = fb.convert_to_shape()
+        tick.name = part
+        tick.fill.solid()
+        tick.fill.fore_color.rgb = PALETTE[cutout] if isinstance(cutout, str) else cutout
+        tick.line.fill.background()
+        tick.shadow.inherit = False
+        shapes.append(tick)
+        return shapes
+    if name == "warning":
+        return [
+            _icon_shape(slide, MSO_SHAPE.ISOSCELES_TRIANGLE, x, y, s, s, color, tag),
+            _icon_shape(slide, MSO_SHAPE.RECTANGLE,
+                        x + 0.455 * s, y + 0.40 * s, 0.09 * s, 0.30 * s, cutout, part),
+            _icon_shape(slide, MSO_SHAPE.OVAL,
+                        x + 0.455 * s, y + 0.78 * s, 0.09 * s, 0.09 * s, cutout, part),
+        ]
+    if name == "arrow":
+        # adj：杆高比 / 箭头长比——默认杆太细，小尺寸下先糊掉
+        return [_icon_shape(slide, MSO_SHAPE.RIGHT_ARROW, x, y + 0.14 * s,
+                            s, 0.72 * s, color, tag, adj=(0.45, 0.55))]
+    if name == "gear":
+        return [
+            _icon_shape(slide, MSO_SHAPE.GEAR_9, x, y, s, s, color, tag),
+            _icon_shape(slide, MSO_SHAPE.OVAL,
+                        x + 0.33 * s, y + 0.33 * s, 0.34 * s, 0.34 * s, cutout, part),
+        ]
+    if name == "star":
+        # adj 是内半径比（默认 0.191 星芒太瘦、小尺寸糊；0.25 粗壮可辨，
+        # ≥0.38 内半径撑满变五边形——v1.17.0 渲染实测）
+        return [_icon_shape(slide, MSO_SHAPE.STAR_5_POINT, x, y, s, s,
+                            color, tag, adj=(0.25,))]
+    if name == "clock":
+        return [
+            _icon_shape(slide, MSO_SHAPE.DONUT, x, y, s, s, color, tag,
+                        adj=(0.16,)),
+            # 表针：分针指 12、时针指 3，中心圆点收口
+            _icon_shape(slide, MSO_SHAPE.RECTANGLE,
+                        x + 0.465 * s, y + 0.20 * s, 0.07 * s, 0.32 * s, color, part),
+            _icon_shape(slide, MSO_SHAPE.RECTANGLE,
+                        x + 0.50 * s, y + 0.465 * s, 0.26 * s, 0.07 * s, color, part),
+            _icon_shape(slide, MSO_SHAPE.OVAL,
+                        x + 0.44 * s, y + 0.44 * s, 0.12 * s, 0.12 * s, color, part),
+        ]
+    if name == "info":
+        return [
+            _icon_shape(slide, MSO_SHAPE.OVAL, x, y, s, s, color, tag),
+            _icon_shape(slide, MSO_SHAPE.OVAL,
+                        x + 0.45 * s, y + 0.20 * s, 0.10 * s, 0.10 * s, cutout, part),
+            _icon_shape(slide, MSO_SHAPE.RECTANGLE,
+                        x + 0.45 * s, y + 0.40 * s, 0.10 * s, 0.38 * s, cutout, part),
+        ]
+    # cross：MATH_MULTIPLY 就是盒内 ×（CROSS 旋转 45° 会溢出盒子）
+    return [_icon_shape(slide, MSO_SHAPE.MATH_MULTIPLY,
+                        x + 0.08 * s, y + 0.08 * s, 0.84 * s, 0.84 * s,
+                        color, tag, adj=(0.28,))]
+
+
+def _resolve_icons(icons, n):
+    """bullets/cards3 的 icons 参数归一化：None → 全 None（旧小方块标记）；
+    单个字符串 → 每条同图标；序列 → 须与条数等长。"""
+    if icons is None:
+        return [None] * n
+    if isinstance(icons, str):
+        icons = [icons] * n
+    icons = list(icons)
+    assert len(icons) == n, f"icons 条数 {len(icons)} 须与内容条数 {n} 一致"
+    for name in icons:
+        if name is not None and name not in ICON_NAMES:
+            raise ValueError(f"未知图标 {name!r}，可选：{list(ICON_NAMES)}")
+    return icons
+
+
 # ---------- 版式组件 ----------
 
 def cover(prs, title, subtitle, meta=""):
@@ -389,15 +517,25 @@ def toc(prs, items, page_no, total, title="目录"):
     return s
 
 
-def bullets(prs, title, points, page_no, total, kicker=None, side=None):
-    """左文右图版式：points=[(小标题, 正文)]；side 为可选的右侧图示绘制回调。"""
+def bullets(prs, title, points, page_no, total, kicker=None, side=None,
+            icons=None):
+    """左文右图版式：points=[(小标题, 正文)]；side 为可选的右侧图示绘制回调。
+
+    icons（v1.17.0）：None = 旧小方块标记（默认，输出不变）；单个图标名
+    = 每条同图标；列表 = 与 points 等长逐条指定（元素可为 None 回退方块）。
+    warning/cross 自动 accent 警示色，其余 secondary。"""
+    icon_names = _resolve_icons(icons, len(points))
     s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     text_w = 6.9 if side else CONTENT_W
     y = BODY_TOP + 0.2
-    for head, body in points:
-        rect(s, MARGIN + 0.05, y + 0.13, 0.16, 0.16, fill="secondary")
+    for (head, body), icon_name in zip(points, icon_names):
+        if icon_name is None:
+            rect(s, MARGIN + 0.05, y + 0.13, 0.16, 0.16, fill="secondary")
+        else:
+            icon(s, icon_name, MARGIN, y + 0.04, size=0.32,
+                 color="accent" if icon_name in _ICON_ALERT else "secondary")
         add_text(s, MARGIN + 0.42, y, text_w - 0.4, 0.45,
                  [(head, dict(size=FS_BODY, color="ink", bold=True))])
         add_text(s, MARGIN + 0.42, y + 0.48, text_w - 0.4, 0.85,
@@ -409,18 +547,30 @@ def bullets(prs, title, points, page_no, total, kicker=None, side=None):
     return s
 
 
-def cards3(prs, title, cards, page_no, total, kicker=None):
-    """三卡版式：cards=[(卡标题, 大字/图示位, 说明)]"""
+def cards3(prs, title, cards, page_no, total, kicker=None, icons=None):
+    """三卡版式：cards=[(卡标题, 大字/图示位, 说明)]。
+
+    icons（v1.17.0）：None = 无图标（默认，输出不变）；单个图标名 =
+    三卡同图标；列表 = 与 cards 等长逐卡指定。图标在卡片右上角，
+    颜色跟随顶条（中卡 accent、两侧 secondary，warning/cross 恒 accent），
+    镂空色传 card 与卡面同色；卡标题框相应收窄避让。"""
+    icon_names = _resolve_icons(icons, len(cards))
     s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     cw, gap, y, h = 3.84, 0.24, BODY_TOP + 0.25, 4.55
-    for i, (t, big, desc) in enumerate(cards):
+    for i, ((t, big, desc), icon_name) in enumerate(zip(cards, icon_names)):
         x = MARGIN + i * (cw + gap)
         rect(s, x, y, cw, h, fill="card", line="line")
         rect(s, x, y, cw, 0.09, fill="accent" if i == 1 else "secondary")
-        add_text(s, x + 0.3, y + 0.35, cw - 0.6, 0.5,
+        title_w = cw - 0.6 - (0.62 if icon_name else 0)
+        add_text(s, x + 0.3, y + 0.35, title_w, 0.5,
                  [(t, dict(size=22, color="primary", bold=True))])
+        if icon_name:
+            icon(s, icon_name, x + cw - 0.72, y + 0.32, size=0.42,
+                 color="accent" if (i == 1 or icon_name in _ICON_ALERT)
+                 else "secondary",
+                 cutout="card")
         add_text(s, x + 0.3, y + 1.15, cw - 0.6, 1.2,
                  [(big, dict(size=40, color="accent", bold=True))])
         add_text(s, x + 0.3, y + 2.6, cw - 0.6, 1.7,

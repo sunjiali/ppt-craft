@@ -89,6 +89,20 @@
   （实测 1/3、3/3 正确）；域的缓存文本 `‹#›` 只在不求值的渲染器里
   露出。PowerPoint 实机未验（本机无 PowerPoint），属标准 OOXML 域。
 
+## 13. autoshape adjustment 语义各形状不同（v1.17.0 实测）
+
+- `shape.adjustments[i]` 的含义逐形状定义、默认值也不直观，凭感觉填
+  必翻车：STAR_5_POINT 的 adj 是内半径比（默认 0.191 星芒太瘦，
+  0.25 粗壮可辨，≥0.38 撑成五边形）；RIGHT_ARROW 的 adj 是
+  （杆高比, 箭头长比）；DONUT 的 adj 是环厚比；MATH_MULTIPLY 的
+  adj 是笔画粗比。改 adjustment 必须渲染目检，不许只看数值。
+- MSO 没有对勾 autoshape：`shapes.build_freeform` 画多边形是现成路
+  （坐标传 Inches 长度、add_line_segments(close=True) 收口）。
+  × 不要用 CROSS 旋转 45°（旋转后包围盒溢出 1.41 倍），
+  MATH_MULTIPLY 本身就是盒内 ×。
+- 复合图标的「镂空」是底色形状盖上去，不是真布尔挖洞——底面换色
+  （卡面/深色页）时镂空色要跟着换，否则露出色块。
+
 ## 来源
 
 - a:ea 东亚字体节点与顺序、16:9 三套等价尺寸（Inches 13.333×7.5 / 960×540pt /

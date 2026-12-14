@@ -774,3 +774,104 @@ def test_masterized_shape_counts():
                   source="来源：示例")
     dl.closing(prs, "结尾一", "结尾二")
     assert [len(s.shapes) for s in prs.slides] == [4, 8, 5, 6, 2]
+
+
+# ---------- 图标形状库（v1.17.0） ----------
+
+def _icon_shapes(slide, name=None):
+    prefix = "ppt-craft-icon-" + (name or "")
+    return [sh for sh in slide.shapes if sh.name.startswith(prefix)
+            and (name is None or sh.name in (prefix, prefix + "-part"))]
+
+
+@pytest.mark.parametrize("theme", ["default", "dark"])
+def test_icons_generate_with_palette_fills(theme):
+    """验收：≥6 个图标在 default/dark 两主题下都能生成，且每个部件的
+    填充色 ∈ 当前主题色板（只走 PALETTE，不引外部图片/颜色）。"""
+    assert len(dl.ICON_NAMES) >= 6
+    prs = dl.new_deck(theme=theme)
+    s = dl.blank(prs)
+    palette_hex = {str(v) for v in dl.PALETTE.values()}
+    for i, name in enumerate(dl.ICON_NAMES):
+        shapes = dl.icon(s, name, 0.7 + i * 1.5, 2.0, size=1.0,
+                         color="accent" if name in ("warning", "cross")
+                         else "secondary")
+        assert shapes and _icon_shapes(s, name) == shapes
+        for sh in shapes:
+            assert int(sh.fill.type) == 1            # 实色填充
+            assert str(sh.fill.fore_color.rgb) in palette_hex, (theme, name)
+    assert not [sh for sh in s.shapes if sh.shape_type == 13]  # 无图片形状
+
+
+@pytest.mark.parametrize("theme", ["default", "dark"])
+def test_checker_zero_palette_warn_with_icons(theme, tmp_path):
+    """验收：带全部图标 + bullets/cards3 图标标记的 deck，check_pptx
+    PASS 且零配色 WARN（两主题各一）。"""
+    import subprocess
+    prs = dl.new_deck(theme=theme)
+    s = dl.blank(prs)
+    dl.header(s, "八个图标全部只用主题色绘制")
+    for i, name in enumerate(dl.ICON_NAMES):
+        dl.icon(s, name, 0.7 + (i % 4) * 3.0, 2.0 + (i // 4) * 2.2, size=1.0,
+                color="accent" if name in ("warning", "cross") else "secondary")
+    dl.add_notes(s, "图标页。\n时长：QA。")
+    s2 = dl.bullets(prs, "图标标记让要点性质一眼可分",
+                    [("已验证", "对勾。"), ("有风险", "警告。"), ("下一步", "箭头。")],
+                    2, 3, icons=["check", "warning", "arrow"])
+    dl.add_notes(s2, "要点页。\n时长：QA。")
+    s3 = dl.cards3(prs, "三卡图标跟随顶条颜色",
+                   [("齿轮卡", "42", "说明。"), ("星标卡", "4.6x", "说明。"),
+                    ("时钟卡", "12 天", "说明。")],
+                   3, 3, icons=["gear", "star", "clock"])
+    dl.add_notes(s3, "三卡页。\n时长：QA。")
+    p = tmp_path / f"icons-{theme}.pptx"
+    prs.save(str(p))
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    r = subprocess.run([sys.executable, checker, str(p)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and "结果: PASS" in r.stdout
+    assert "调色板外" not in r.stdout
+    assert "WARN" not in r.stdout
+
+
+def test_bullets_and_cards3_icons():
+    """bullets/cards3 的 icons 接入：逐条/单个字符串/None 回退方块；
+    warning 自动 accent；不传 icons 时无图标形状（旧行为不变）。"""
+    prs = dl.new_deck()
+    s = dl.bullets(prs, "标题", [("甲", "文"), ("乙", "文"), ("丙", "文")], 1, 3,
+                   icons=["check", "warning", None])
+    assert len(_icon_shapes(s, "check")) == 2        # 圆 + 对勾
+    warn = _icon_shapes(s, "warning")
+    assert str(warn[0].fill.fore_color.rgb) == str(dl.PALETTE["accent"])
+    s2 = dl.bullets(prs, "标题", [("甲", "文")] * 2, 2, 3, icons="arrow")
+    assert len(_icon_shapes(s2, "arrow")) == 2       # 单字符串铺满每条
+    s3 = dl.bullets(prs, "标题", [("甲", "文")], 3, 3)
+    assert _icon_shapes(s3) == []                    # 默认旧小方块
+    prs2 = dl.new_deck()
+    c = dl.cards3(prs2, "标题", [("卡一", "1", "说明"), ("卡二", "2", "说明"),
+                                 ("卡三", "3", "说明")], 1, 1,
+                  icons=["gear", "star", "clock"])
+    for name in ("gear", "star", "clock"):
+        assert _icon_shapes(c, name), name
+    star = _icon_shapes(c, "star")[0]
+    assert str(star.fill.fore_color.rgb) == str(dl.PALETTE["accent"])  # 中卡
+    gear = _icon_shapes(c, "gear")[0]
+    assert str(gear.fill.fore_color.rgb) == str(dl.PALETTE["secondary"])
+    # 镂空部件 = card 色，与卡面同色
+    hole = _icon_shapes(c, "gear")[1]
+    assert str(hole.fill.fore_color.rgb) == str(dl.PALETTE["card"])
+
+
+def test_icon_guards():
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    with pytest.raises(ValueError):
+        dl.icon(s, "rocket", 1, 1)
+    with pytest.raises(AssertionError):
+        dl.icon(s, "check", 1, 1, size=3.0)
+    with pytest.raises(AssertionError):
+        dl.bullets(prs, "标题", [("甲", "文")] * 2, 1, 1, icons=["check"])
+    with pytest.raises(ValueError):
+        dl.cards3(prs, "标题", [("卡", "1", "说明")] * 3, 1, 1,
+                  icons=["gear", "star", "rocket"])

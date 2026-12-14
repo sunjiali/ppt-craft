@@ -7,15 +7,7 @@
 
 ## 待办（按优先级排序）
 
-### 1. 图标形状库
-- 目标：deck_lib 增加一组用 MSO autoshapes + 主题色画的常用图标组件
-  （如对勾、警告三角、箭头、齿轮的近似画法），供 bullets/cards3 调用，
-  替代纯文字小方块标记；全部走 PALETTE 取色，不引外部图片。
-- 验收：至少 6 个图标，每个有渲染截图目检（形状可辨认、不变形）；
-  图标在 default/dark 两主题下都成立；pytest 断言每个图标能生成且
-  填充色 ∈ 当前主题色板（check_pptx 零配色 WARN）。
-
-### 2. PptxGenJS 路线原型
+### 1. PptxGenJS 路线原型
 - 目标：在 `prototypes/pptxgenjs/` 下做一个最小原型：同一份大纲
   （示例 1 的 7 页结构）用 PptxGenJS 生成原生可编辑 PPTX，验证 routes.md
   对该路线的判断（原生对象、图表可用、打不开已有文件）是否属实。
@@ -24,7 +16,7 @@
   （非图片）；与 python-pptx 版同页渲染并排目检，列出至少 3 条实测差异
   写回 routes.md；Node 环境装不上则记录卡点并关闭本条。
 
-### 3. 动画 timing XML 可行性调研
+### 2. 动画 timing XML 可行性调研
 - 目标：调研给形状加进入动画（`<p:timing>` 时间轴 XML）的可行性：
   python-pptx 只提供极有限的 timing 写入面，需要手写 cTn 树。先做一个
   最小 spike：一页里一个文本框带 fade 进入动画，验证 PowerPoint 兼容性
@@ -35,6 +27,12 @@
   不可做（附卡点）。只调研不进主线，发版仅含文档与检查器变更。
 
 ## 已完成
+
+- v1.17.0 图标形状库（8 个 MSO autoshape 图标 check/warning/arrow/gear/
+  star/clock/info/cross，check 为 freeform 对勾；只走 PALETTE、镂空色
+  cutout 参数；bullets/cards3 新增 icons 参数逐条替换小方块标记，
+  warning/cross 恒 accent；不传 icons 输出与旧版逐形状一致。star
+  adjustment 实测 0.25，≥0.38 变五边形，见 pitfalls §13）
 
 - v1.16.0 slide master 背景/页脚母版化（主题背景进母版、深色页单页 p:bg
   覆盖；标准页脚进克隆版式 ppt-craft-content，页码 slidenum 域按实际

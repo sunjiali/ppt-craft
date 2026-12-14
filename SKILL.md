@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.16.0
+version: 1.17.0
 license: MIT
 ---
 
@@ -60,7 +60,8 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 封面（另有 cover_hero 大字变体，标题 ≤18 字、只要一句副题时用）/ 目录 /
 章节过渡（可带 sections 章节进度圆点）/ 左文右图 / 上标题下三卡 / 原生表格页（数据行 >8 自动分页、重复表头）/ 对比页 /
 图表页（原生图表+右侧注解）/ 大数字页（size 参数：默认 110 pt，演讲型可传 150 keynote 档）/ 全幅图片页 / 图文侧栏页 / 四宫格图页 /
-时间线页 / 大引言页 / KPI 指标带页 / 结尾页。图片一律走 `add_image_cover`
+时间线页 / 大引言页 / KPI 指标带页 / 结尾页。要点/卡片标记可用图标形状库
+（`bullets/cards3` 的 `icons=` 参数，8 个主题色 autoshape 图标，见下）。图片一律走 `add_image_cover`
 裁剪填充，不许拉伸贴图。
 版式清单与网格参数见 `references/design-spec.md`。
 
@@ -83,6 +84,12 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
   python-pptx 无此 API，组件直接写 slide XML 的 `p:transition` 元素——位置插错
   PowerPoint 会判文件损坏（见 pitfalls 第 11 条）。转场只在放映时可见，
   PDF/图片导出看不到，交付演讲型 deck 时再加，阅读型 deck 一般不加。
+- 图标（v1.17.0）：`icon(slide, name, x, y, size, color, cutout)` 共 8 个
+  （check/warning/arrow/gear/star/clock/info/cross），MSO autoshapes 拼画、
+  只从 PALETTE 取色、不引外部图片；`bullets(..., icons=[...])` 逐条替换
+  小方块标记、`cards3(..., icons=[...])` 放卡片右上角，warning/cross 恒
+  accent 警示色。镂空色在卡面上用 `cutout="card"`、深色页 `cutout="deep"`。
+  图标表达性质不做装饰，一页语义一致；规范见 design-spec「图标形状库」。
 - 演讲者备注：每页用 `add_notes(slide, text)` 写 2–4 句备注（一行一段）。
   备注三件套，缺一不可：①讲什么——口头展开的要点、例子、过渡句，
   **不是把页面文字抄一遍**；②时长提示——这页建议讲多久、停留多久；
@@ -145,10 +152,10 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/design-research.md` — 优质 PPT 调研（Duarte / Presentation Zen / Airbnb 与 Sequoia / 咨询风 / 2026 趋势 / 苹果 keynote）：每条「原则 → 改法 → 来源」，v1.9.0 起的设计系统升级依据
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
-- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场）
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场、图标形状库）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言）

@@ -1,5 +1,55 @@
 # Changelog
 
+## v1.17.0 — 2026-12-14
+
+Icon shape library (BACKLOG item 1):
+
+- `deck_lib.icon(slide, name, x, y, size=0.34, color="secondary",
+  cutout="bg")` draws 8 icons — `check` / `warning` / `arrow` /
+  `gear` / `star` / `clock` / `info` / `cross` — from MSO autoshapes
+  only (the check mark is a freeform polygon; MSO has no check
+  autoshape), colored exclusively from `PALETTE`, no external images.
+  Icons therefore follow the theme and stay editable in PowerPoint,
+  unlike icon fonts (missing font = tofu boxes) or pasted PNGs.
+  Composite icons fake their cutouts with a `cutout`-colored shape on
+  top: pass `cutout="card"` on cards, `cutout="deep"` on deep pages.
+  Shapes are named `ppt-craft-icon-<name>` (`-part` for composite
+  pieces) so tests/checkers can locate them.
+- `bullets(..., icons=[...])` replaces the plain square markers
+  per point (a single string applies to every point, `None` elements
+  fall back to the square); `cards3(..., icons=[...])` puts an icon
+  in each card's top-right corner, colored to match the card's top
+  strip with the title box narrowed to avoid overlap.
+  `warning`/`cross` are always accent-colored (alert semantics);
+  other icons follow the layout marker color. Without `icons`,
+  both layouts emit exactly the old shapes.
+- `references/design-spec.md` gains an icon section (semantics-first
+  usage discipline); `references/pitfalls.md` §13 records the measured
+  autoshape-adjustment semantics (star inner-radius ratio: default
+  0.191 too skinny, 0.25 chunky and legible, ≥0.38 collapses into a
+  pentagon — caught by render inspection, not by reading values;
+  cross via MATH_MULTIPLY instead of a rotated CROSS whose bounding
+  box overflows 1.41×).
+
+Verified: purpose-built 3-slide decks in both default and dark themes
+(icon sheet at 1.1in and 0.32in, bullets with icons, cards3 with
+icons) — `check_pptx` PASS with zero WARNs in both themes; all 8
+icons render-inspected in LibreOffice at both sizes in both themes
+(recognizable, undistorted; bullets/cards pages no truncation or
+overlap). Regression: both example decks regenerated in a scratch
+copy — `check_pptx` PASS, per-slide shape counts and extracted text
+identical to the committed v1.16.0 examples (default behavior
+unchanged). pytest 59 → 65 (all icons generate with palette-only
+fills in default+dark, checker zero palette WARN end-to-end in both
+themes, bullets/cards3 wiring incl. alert color and card cutout,
+unknown-name/size/length guards).
+Residual: PowerPoint itself is not available on this machine, so
+autoshape rendering is verified in LibreOffice only — GEAR_9/DONUT/
+MATH_MULTIPLY adjustments are standard preset geometry, but a
+PowerPoint open-check before a formal talk remains advisable.
+Cutouts are overlay shapes, not boolean holes: an icon placed on a
+non-`bg`/`card`/`deep` surface needs its `cutout` matched by hand.
+
 ## v1.16.0 — 2026-12-13
 
 Slide-master background and layout footer (BACKLOG item 1):
