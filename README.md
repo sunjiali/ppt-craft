@@ -32,6 +32,7 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 │   ├── server-hardware-intro.pptx   # example 1: 7-slide talk-style deck (verified, full speaker notes)
 │   ├── ai-tools-selection.pptx      # example 2: 9-slide reading-style deck (verified, full speaker notes)
 │   └── marp-quickstart.md           # Marp-route template (3 slides, HTML export verified)
+├── prototypes/pptxgenjs/   # PptxGenJS route prototype: same 7-slide outline as example 1, native-object verification (see routes.md)
 ├── tests/
 │   └── test_deck_lib.py      # pytest: EA-font nodes, canvas size, all 13 layouts build, cover-crop math
 ├── requirements.txt
@@ -47,7 +48,7 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 
 Rebuild them with `scripts/build_example.py` / `scripts/build_example2.py`, and verify with `scripts/check_pptx.py`. Run the component tests with `.venv/bin/python -m pytest tests/ -q` (after `pip install pytest`).
 
-`examples/marp-quickstart.md` is the Marp-route quickstart (3 slides, same outline format); its HTML export is verified end-to-end — see the Marp section in `references/routes.md`. The iteration queue for future releases lives in `BACKLOG.md`.
+`examples/marp-quickstart.md` is the Marp-route quickstart (3 slides, same outline format); its HTML export is verified end-to-end — see the Marp section in `references/routes.md`. `prototypes/pptxgenjs/` rebuilds example 1's outline with PptxGenJS 4.0.1 to verify that route (native text/chart objects, no way to open existing files, uncompressed zip packaging) — see the PptxGenJS section in `references/routes.md`. The iteration queue for future releases lives in `BACKLOG.md`.
 
 ## Quick start
 

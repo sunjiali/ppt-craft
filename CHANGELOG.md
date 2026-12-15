@@ -1,5 +1,49 @@
 # Changelog
 
+## v1.18.0 — 2026-12-15
+
+PptxGenJS route prototype (BACKLOG item 1):
+
+- `prototypes/pptxgenjs/` rebuilds example 1's exact 7-slide outline
+  (same default palette/type scale) with PptxGenJS 4.0.1 on Node 24:
+  `npm install && npm run build` emits
+  `server-hardware-intro-pptxgenjs.pptx` (committed as evidence;
+  `node_modules/` gitignored). `verify.py` opens the output with
+  python-pptx and prints per-slide object statistics for both decks.
+  The prototype stays out of the main component library.
+- `references/routes.md` gains a measured PptxGenJS section. All three
+  route-table claims verified true: native objects (81 shapes, 59 text
+  shapes, 0 pictures, notes 7/7), native chart (series name/values
+  200/550/3500/7000 and categories readable back via python-pptx),
+  and no way to open an existing file (API surface measured:
+  `load/open/read/readFile` are all `undefined`; interop is one-way —
+  python-pptx opens its output, not vice versa).
+- Measured differences vs the python-pptx deck: file size 155,647 vs
+  60,022 bytes because all 66 zip parts are stored uncompressed
+  (compress_type 0, incl. the embedded chart-data xlsx) where
+  python-pptx deflates; `fontFace` writes both `a:latin` and `a:ea`
+  (59/59 text shapes) so CJK font nodes are safe, but latin/ea cannot
+  be set to different fonts; chart data labels carry thousand
+  separators (`7,000` vs `7000`) and the value-axis title needs a
+  separate `showValAxisTitle: true` flag (first build rendered without
+  the MB/s axis title — caught by render inspection, then fixed).
+  The prototype uses per-slide backgrounds and static page numbers
+  (checker reports no master background/layout footer); whether
+  `defineSlideMaster`'s slide-number field renders correctly in
+  LibreOffice was not verified and is not claimed.
+
+Verified: prototype deck `check_pptx --expect-pages 7` PASS (one WARN:
+the prototype's TOC title is a topic phrase, a copy issue, not a route
+issue); all 7 slides render-inspected side by side with the python
+deck in LibreOffice — no truncation, overlap or deformation, chart
+axis title present after the flag fix. Regression: both example decks
+regenerated in a scratch copy and `check_pptx` PASS; pytest 65 passed (unchanged count; no library code touched). No `deck_lib`/`check_pptx` code
+changed this round.
+Residual: PowerPoint itself is not available on this machine, so the
+prototype is verified in LibreOffice + python-pptx object statistics
+only; SVG/HTML-to-PPTX/tableToSlides paths of PptxGenJS were out of
+scope and remain unverified.
+
 ## v1.17.0 — 2026-12-14
 
 Icon shape library (BACKLOG item 1):

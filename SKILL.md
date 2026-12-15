@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.17.0
+version: 1.18.0
 license: MIT
 ---
 
@@ -148,7 +148,7 @@ cd ~/workspace/custom-skills/ppt-craft
 ## 参考文件
 
 - `BACKLOG.md` — 后续迭代队列（每日迭代轮次从这里自上而下取条目，每条带验收标准）
-- `references/routes.md` — 六条路线对比表与选型依据（带来源）+ Marp 实操节（大纲转 Marp 的对应表、命令与本机实测结论）
+- `references/routes.md` — 六条路线对比表与选型依据（带来源）+ Marp / PptxGenJS 实操节（大纲转 Marp 的对应表、PptxGenJS 原型同大纲实测结论，原型在 `prototypes/pptxgenjs/`）
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/design-research.md` — 优质 PPT 调研（Duarte / Presentation Zen / Airbnb 与 Sequoia / 咨询风 / 2026 趋势 / 苹果 keynote）：每条「原则 → 改法 → 来源」，v1.9.0 起的设计系统升级依据
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等

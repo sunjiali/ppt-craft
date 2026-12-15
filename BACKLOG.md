@@ -7,16 +7,7 @@
 
 ## 待办（按优先级排序）
 
-### 1. PptxGenJS 路线原型
-- 目标：在 `prototypes/pptxgenjs/` 下做一个最小原型：同一份大纲
-  （示例 1 的 7 页结构）用 PptxGenJS 生成原生可编辑 PPTX，验证 routes.md
-  对该路线的判断（原生对象、图表可用、打不开已有文件）是否属实。
-  原型只做验证，不进主线组件库。
-- 验收：原型产物用 python-pptx 打开统计：文本/图表对象为原生对象
-  （非图片）；与 python-pptx 版同页渲染并排目检，列出至少 3 条实测差异
-  写回 routes.md；Node 环境装不上则记录卡点并关闭本条。
-
-### 2. 动画 timing XML 可行性调研
+### 1. 动画 timing XML 可行性调研
 - 目标：调研给形状加进入动画（`<p:timing>` 时间轴 XML）的可行性：
   python-pptx 只提供极有限的 timing 写入面，需要手写 cTn 树。先做一个
   最小 spike：一页里一个文本框带 fade 进入动画，验证 PowerPoint 兼容性
@@ -27,6 +18,13 @@
   不可做（附卡点）。只调研不进主线，发版仅含文档与检查器变更。
 
 ## 已完成
+
+- v1.18.0 PptxGenJS 路线原型（prototypes/pptxgenjs/：同示例 1 的 7 页大纲、
+  Node 24 + pptxgenjs 4.0.1；python-pptx 统计 81 形状/59 文本/1 原生图表/
+  0 图片/备注 7/7，check_pptx PASS；routes.md 判断三条全属实——原生、图表
+  可用、API 无 load/open/read 打不开已有文件。实测差异：zip 66 部件全 stored
+  未压缩致体积 155,647 vs 60,022 字节、fontFace 同写 a:latin+a:ea、图表
+  数据标签带千分位且轴标题需另加 showValAxisTitle 旗标，见 routes.md 实操节）
 
 - v1.17.0 图标形状库（8 个 MSO autoshape 图标 check/warning/arrow/gear/
   star/clock/info/cross，check 为 freeform 对勾；只走 PALETTE、镂空色

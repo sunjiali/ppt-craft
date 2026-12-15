@@ -1,0 +1,13 @@
+{
+  "name": "ppt-craft-pptxgenjs-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PptxGenJS route prototype for ppt-craft: same 7-slide outline as examples/server-hardware-intro.pptx, native objects only.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "pptxgenjs": "4.0.1"
+  }
+}

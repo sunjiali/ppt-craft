@@ -55,6 +55,43 @@ npx -y @marp-team/marp-cli --no-stdin deck.md --pptx -o deck.pptx  # PPTX（见�
   不可编辑、不可改字。交付前必须向用户说清，要可编辑就回 python-pptx 路线。
 - 坑：非交互环境跑 marp-cli 要加 `--no-stdin`，否则它会等 stdin 输入挂住。
 
+## PptxGenJS 实操（2026-12-15 本机实测，v1.18.0）
+
+原型在 `prototypes/pptxgenjs/`：与示例 1 同一份 7 页大纲、同默认色板/字阶，
+Node 24 + pptxgenjs 4.0.1 生成（`npm install && npm run build`），产物
+`server-hardware-intro-pptxgenjs.pptx` 用 python-pptx 打开统计
+（`prototypes/pptxgenjs/verify.py`），并与 python 版同页 LibreOffice 渲染并排目检。
+结论：对比表三条判断**全部属实**——原生对象、原生图表、打不开已有文件。
+
+实测数据（原型 vs python 版示例 1，同大纲）：
+
+- **原生对象属实**：7 页共 81 个形状、59 个带文本形状、**0 张图片**、1 个原生
+  图表、演讲者备注 7/7；图表系列名/值（200/550/3500/7000）与类目均可被
+  python-pptx 读回。`check_pptx` 对原型产物 PASS（1 条 WARN：原型目录页标题
+  「这一讲讲什么」过短，是原型文案问题非路线问题）。渲染目检 7 页无截断/重叠/变形。
+- **打不开已有文件属实**：实测 API 面只有 `write/writeFile/stream/addSlide/
+  defineLayout/defineSlideMaster/tableToSlides` 等生成方法，
+  `load/open/read/readFile` 均为 `undefined`。互操作是单向的：python-pptx 能
+  打开并统计它的产物，反过来不行——要改现成模板仍只能走 python-pptx。
+- **文件体积 2.6 倍**：同大纲产物 155,647 字节 vs python 版 60,022 字节。
+  根因在打包：PptxGenJS 的 66 个 zip 部件全部 **stored 未压缩**
+  （compress_type=0，含内嵌的图表数据 xlsx），python-pptx 全部 deflate。
+  内容量级相近时这是纯打包差异；介意体积需生成后自行重压缩 zip。
+- **中文字体安全**：`fontFace` 同时写 `a:latin` 与 `a:ea`（原型 59/59 个文本
+  形状两者齐全、同为 Noto Sans CJK SC），设了 fontFace 就不会丢东亚字体节点；
+  代价是 latin/ea 不能分别指定不同字体（fontFace 只有一个值）。
+- **图表细节差异**：数据标签默认带千分位（`7,000` vs python 版 `7000`）；
+  纵轴标题光设 `valAxisTitle` 不显示，必须另加 `showValAxisTitle: true`
+  （首版原型渲染缺 MB/s 轴题，补旗标后正常）——与 python-pptx「设了标题即显示」
+  的心智模型不同，移植图表代码时逐项核对 show* 旗标。
+- **母版/页脚未用上**：原型是逐页 `slide.background` + 静态页码文本，
+  `check_pptx` 报「母版背景未设实色 · 无内容版式页脚」；python 版是母版背景 +
+  版式 slidenum 域（v1.16.0）。PptxGenJS 有 `defineSlideMaster`（含 slideNumber），
+  但本原型未验证其页码域与 LibreOffice 的兼容性，不下结论。
+
+选型不变：默认仍 python-pptx；JS/前端栈内嵌生成时 PptxGenJS 可用且产物真原生，
+但要预留「生成后重压缩」与「图表 show* 旗标逐项核对」两步。
+
 ## 关键事实与来源
 
 - python-pptx vs PptxGenJS 逐项功能矩阵（打开已有文件、SVG、图片模式、文本拟合等）：
