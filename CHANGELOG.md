@@ -1,5 +1,49 @@
 # Changelog
 
+## v1.19.0 — 2026-12-16
+
+Animation timing-XML feasibility spike (BACKLOG item 1):
+
+- `prototypes/animation-timing/` builds a one-slide deck where a single
+  text box carries a click-triggered fade entrance (700 ms) and
+  everything else is static. python-pptx has no animation API at all,
+  so `build_spike.py` hand-writes the whole `p:timing` tree:
+  `tnLst → par(tmRoot) → seq(mainSeq) → par(onClick) → par →
+  par(presetID=10, presetClass=entr, nodeType=clickEffect) →
+  set(style.visibility=visible) + animEffect(transition=in,
+  filter=fade)`, targeted via `p:spTgt spid`. The spike stays out of
+  `deck_lib` — no animation API ships this round.
+- `scripts/check_pptx.py` gains a timing structure check (the checker
+  half of the spike): when a slide carries `p:timing` it validates
+  element position order, exactly one `p:tnLst`, unique positive
+  `p:cTn` ids, `dur` as indefinite-or-positive-ms,
+  `presetClass`/`nodeType` enums, `animEffect transition` in/out, and
+  every `p:spTgt` pointing at a shape on the same slide — violations
+  FAIL; decks without animation are untouched and print nothing new.
+  Animated decks get one summary line (`动画: N 个 preset 效果`).
+- Verdict, written up in `references/pitfalls.md` §14: **doable**, with
+  the minimal implementation path above. The follow-up (a `deck_lib`
+  fade-entrance API with same-slide merge/id continuation) is queued
+  at the top of BACKLOG.
+
+Verified: spike deck `check_pptx` PASS with zero WARNs (animation line
+reports 1 preset effect); LibreOffice 24.2 converts it to PDF and back
+to PPTX without error, and the round-tripped file still carries the
+timing tree (`presetID=10`, `filter=fade` preserved, `spid` updated to
+LibreOffice's renumbered shape id) — it parses the tree as a real
+animation rather than dropping it; the slide render-inspects clean (no
+truncation/overlap; the animated box shows in its final state, as
+expected for static export). Regression: both example decks
+`check_pptx` PASS with unchanged output; pytest 65 → 67 (spike passes
+the checker end-to-end; duplicate cTn id and dangling spTgt both FAIL
+with the designed messages).
+Residual: PowerPoint itself is not available on this machine, so
+playback is **not** verified — evidence stops at ECMA-376 structure +
+checker + LibreOffice round-trip preservation, the same boundary as
+transitions (pitfalls §11). Only the fade preset is measured; other
+presets' presetID/filter pairs, paragraph builds (`p:bldLst`), and
+with/after-previous triggers remain unverified.
+
 ## v1.18.0 — 2026-12-15
 
 PptxGenJS route prototype (BACKLOG item 1):

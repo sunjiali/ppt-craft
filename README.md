@@ -25,7 +25,7 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 │   └── pitfalls.md           # field-tested pitfalls: EA fonts, 4:3 default canvas, chart labels, export fidelity, …
 ├── scripts/
 │   ├── deck_lib.py           # layout component library (cover, TOC, section divider, bullets, 3-cards, native table, vs, native chart, big number, full-bleed image, image sidebar, 2×2 gallery, closing) + slide transitions via raw XML + 8-icon autoshape library (theme-colored, no external images)
-│   ├── check_pptx.py         # structural checker for generated .pptx files (incl. transition structure)
+│   ├── check_pptx.py         # structural checker for generated .pptx files (incl. transition + animation timing structure)
 │   ├── build_example.py      # builds example deck 1
 │   └── build_example2.py     # builds example deck 2
 ├── examples/
@@ -33,6 +33,7 @@ Most "AI makes slides" workflows stop at an outline, or export slide images that
 │   ├── ai-tools-selection.pptx      # example 2: 9-slide reading-style deck (verified, full speaker notes)
 │   └── marp-quickstart.md           # Marp-route template (3 slides, HTML export verified)
 ├── prototypes/pptxgenjs/   # PptxGenJS route prototype: same 7-slide outline as example 1, native-object verification (see routes.md)
+├── prototypes/animation-timing/  # entrance-animation timing-XML spike: one text box, click fade (see pitfalls §14)
 ├── tests/
 │   └── test_deck_lib.py      # pytest: EA-font nodes, canvas size, all 13 layouts build, cover-crop math
 ├── requirements.txt

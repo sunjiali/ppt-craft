@@ -875,3 +875,49 @@ def test_icon_guards():
     with pytest.raises(ValueError):
         dl.cards3(prs, "标题", [("卡", "1", "说明")] * 3, 1, 1,
                   icons=["gear", "star", "rocket"])
+
+
+# ---------- 动画 timing spike + 检查器（v1.19.0） ----------
+
+def _build_spike(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "build_spike",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                     "prototypes", "animation-timing", "build_spike.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.build(str(tmp_path / "fade-spike.pptx"))
+
+
+def _run_checker(path):
+    import subprocess
+    checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "..", "scripts", "check_pptx.py")
+    return subprocess.run([sys.executable, checker, str(path)],
+                          capture_output=True, text=True)
+
+
+def test_animation_timing_spike_passes_checker(tmp_path):
+    r = _run_checker(_build_spike(tmp_path))
+    assert r.returncode == 0, r.stdout
+    assert "动画: 1 个 preset 效果" in r.stdout
+    assert "结果: PASS" in r.stdout
+
+
+def test_checker_fails_on_duplicate_ctn_id_and_dangling_sptgt(tmp_path):
+    from pptx import Presentation
+    for mutate, needle in (
+            (lambda t: t.iter(qn("p:cTn")).__next__().set("id", "2"),
+             "重复"),
+            (lambda t: [e.set("spid", "9999")
+                        for e in t.iter(qn("p:spTgt"))],
+             "不指向本页任何形状")):
+        p = _build_spike(tmp_path)
+        prs = Presentation(p)
+        timing = prs.slides[0]._element.find(qn("p:timing"))
+        mutate(timing)
+        prs.save(p)
+        r = _run_checker(p)
+        assert r.returncode == 1, r.stdout
+        assert needle in r.stdout

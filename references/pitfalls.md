@@ -103,6 +103,35 @@
 - 复合图标的「镂空」是底色形状盖上去，不是真布尔挖洞——底面换色
   （卡面/深色页）时镂空色要跟着换，否则露出色块。
 
+## 14. 动画 timing XML：可做，最小路径已实测（v1.19.0 spike）
+
+- 现象：python-pptx 没有任何动画 API（比转场更彻底——转场至少只是一个
+  元素，动画是整棵 `p:timing` 时间轴）。要给形状加进入动画，只能手写
+  cTn 树挂到 slide XML。
+- **结论：可做。** 最小实现路径（spike 在 `prototypes/animation-timing/`，
+  一页一文本框点击淡入 700ms，`check_pptx` PASS 零 WARN）：
+  `p:timing → p:tnLst → par(tmRoot) → seq(mainSeq, prev/nextCondLst)
+  → par(onClick) → par → par(presetID=10, presetClass=entr,
+  nodeType=clickEffect) → set(style.visibility=visible)
+  + animEffect(transition=in, filter=fade, dur=700)`，
+  目标形状用 `p:spTgt spid=<shape_id>` 指。`p:timing` 必须落在
+  CT_Slide 子元素序的 timing 位（transition 之后、extLst 之前），
+  cTn id 页内唯一正整数（从 1 顺序分配即可）。
+- 实测证据：LibreOffice 24.2 转 PDF/PPTX 均不报错；**往返转回 PPTX 后
+  timing 树仍在**（presetID=10、filter=fade 保留，spid 随 LO 重编号
+  同步更新）——说明 LO 把它当真动画解析并回写，不是忽略丢弃。静态
+  导出里动画框以最终态可见（预期：动画只在放映期存在）。
+- 检查器面已落地：`check_pptx` 有 `p:timing` 时验位置序、tnLst 唯一、
+  cTn id 唯一、dur/presetClass/nodeType 枚举、spTgt 指向本页形状，
+  非法 FAIL（正反用例在 pytest）；无动画的旧 deck 输出不变。
+- 验证边界（诚实说明）：**PowerPoint 实机放映未验**（本机无
+  PowerPoint），与转场 §11 同级——结构对照 ECMA-376 + LO 往返保留
+  是目前能到的最强证据。只验了 fade 一个 preset；其余 preset
+  （fly/wipe/zoom…）的 presetID/filter 对照表未逐个实测，不许凭表
+  批量上。多形状/多点击的 id 分配、段落级 build（`p:bldLst`）、
+  with/after-previous 触发都还没做——进主线时按 BACKLOG 后续条目
+  一次只加一档、每档过检查器正反用例。
+
 ## 来源
 
 - a:ea 东亚字体节点与顺序、16:9 三套等价尺寸（Inches 13.333×7.5 / 960×540pt /

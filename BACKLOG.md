@@ -7,17 +7,27 @@
 
 ## 待办（按优先级排序）
 
-### 1. 动画 timing XML 可行性调研
-- 目标：调研给形状加进入动画（`<p:timing>` 时间轴 XML）的可行性：
-  python-pptx 只提供极有限的 timing 写入面，需要手写 cTn 树。先做一个
-  最小 spike：一页里一个文本框带 fade 进入动画，验证 PowerPoint 兼容性
-  的**可验证边界**（本机无 PowerPoint，只能验 XML schema 合法性 +
-  LibreOffice 不报错 + 结构对照官方文档），把结论写进 pitfalls。
-- 验收：spike 文件通过 check_pptx（含新增的 timing 结构检查或明确说明
-  为何不查）；调研结论三选一写明：可做（附最小实现路径）/ 可做但不值得 /
-  不可做（附卡点）。只调研不进主线，发版仅含文档与检查器变更。
+### 1. 动画进主线：deck_lib 单形状 fade 进入动画 API
+- 目标：把 v1.19.0 spike（prototypes/animation-timing/，结论「可做」见
+  pitfalls §14）收进 deck_lib：`add_entrance(slide, shape, kind="fade",
+  duration_ms=700, trigger="click")`，只支持已实测的 fade 一档；
+  同页多次调用须合并进同一棵 timing 树（cTn id 页内唯一续排、每次点击
+  一个 par），已有 timing 的页不许覆盖重建。opt-in：不调用的 deck
+  slide XML 与旧版逐字节一致。
+- 验收：双形状双点击 deck check_pptx PASS（动画计数=2）；LibreOffice
+  往返转换 timing 保留、渲染目检无截断/重叠；旧示例回归 PASS 且
+  slide XML 不变；pytest 覆盖 id 续排、重复调用合并、未知 kind 报错。
+  PowerPoint 放映未验的边界在 SKILL.md/pitfalls 明说，不许宣称已验。
 
 ## 已完成
+
+- v1.19.0 动画 timing XML 可行性调研（spike：prototypes/animation-timing/
+  一页一文本框点击 fade 700ms，check_pptx PASS 零 WARN；LibreOffice
+  往返转 PPTX 后 timing/presetID=10/filter=fade 保留、spid 同步重编号；
+  check_pptx 新增 timing 结构检查（位置序/cTn id 唯一/spTgt 指向/
+  枚举，非法 FAIL）；结论「可做」+ 最小实现路径入 pitfalls §14，
+  PowerPoint 放映未验。后续实现条目已排队首）
+
 
 - v1.18.0 PptxGenJS 路线原型（prototypes/pptxgenjs/：同示例 1 的 7 页大纲、
   Node 24 + pptxgenjs 4.0.1；python-pptx 统计 81 形状/59 文本/1 原生图表/

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失 /
-字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/ 备注覆盖（v1.7.0）/
+字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/
+动画 timing 结构（v1.19.0：有 p:timing 时验位置序、cTn id 唯一、spTgt 指向、
+preset/dur/nodeType 枚举，非法 FAIL）/ 备注覆盖（v1.7.0）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
 页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
@@ -230,6 +232,69 @@ def check_transition(slide, page, fails):
     dur = trans.get("dur")
     if dur is not None and (not dur.isdigit() or int(dur) <= 0):
         fails.append(f"p{page}: 转场 dur={dur!r} 不是正整数毫秒")
+
+
+# 动画 timing（v1.19.0 spike 后落的检查器面，结论见 pitfalls §14）：
+# ECMA-376 CT_SlideTiming 的结构硬约束。只验结构、不验放映效果——
+# 动画是放映期行为，静态导出看不到，本机也无 PowerPoint。
+TIMING_PRESET_CLASSES = {"entr", "emph", "exit", "path"}
+TIMING_NODE_TYPES = {
+    "tmRoot", "mainSeq", "interactiveSeq", "clickPar", "withPar",
+    "afterPar", "clickEffect", "withEffect", "afterEffect",
+}
+
+
+def check_timing(slide, page, fails):
+    """有 p:timing 时验：位置序、tnLst 唯一、cTn id 正整数且不重复、
+    dur 为 indefinite 或正整数毫秒、presetClass/nodeType 枚举合法、
+    spTgt 指向本页存在的形状。返回 preset 效果数；无动画返回 0 不报错。
+    结构非法 → FAIL：id 重复/指向悬空 PowerPoint 会丢动画甚至判损坏。"""
+    sld = slide._element
+    timing = sld.find(qn("p:timing"))
+    if timing is None:
+        return 0
+    ranks = [_SLIDE_CHILD_ORDER[c.tag.split("}")[-1]] for c in sld
+             if c.tag.split("}")[-1] in _SLIDE_CHILD_ORDER]
+    if ranks != sorted(ranks):
+        fails.append(f"p{page}: p:timing 位置错误（须在 transition 之后、extLst 之前）")
+    tn_lsts = timing.findall(qn("p:tnLst"))
+    if len(tn_lsts) != 1:
+        fails.append(f"p{page}: p:timing 应有恰好 1 个 p:tnLst，实际 {len(tn_lsts)}")
+        return 0
+    shape_ids = {sh.shape_id for sh in slide.shapes}
+    seen_ids, effects = set(), 0
+    for ctn in timing.iter(qn("p:cTn")):
+        cid = ctn.get("id")
+        if cid is None or not cid.isdigit() or int(cid) <= 0:
+            fails.append(f"p{page}: p:cTn id={cid!r} 不是正整数")
+        elif cid in seen_ids:
+            fails.append(f"p{page}: p:cTn id={cid} 重复（时间轴节点 id 须页内唯一）")
+        else:
+            seen_ids.add(cid)
+        dur = ctn.get("dur")
+        if dur is not None and dur != "indefinite" and \
+                (not dur.isdigit() or int(dur) <= 0):
+            fails.append(f"p{page}: p:cTn dur={dur!r} 不是 indefinite 或正整数毫秒")
+        node_type = ctn.get("nodeType")
+        if node_type is not None and node_type not in TIMING_NODE_TYPES:
+            fails.append(f"p{page}: p:cTn nodeType={node_type!r} 不合法")
+        preset_class = ctn.get("presetClass")
+        if preset_class is not None:
+            effects += 1
+            if preset_class not in TIMING_PRESET_CLASSES:
+                fails.append(f"p{page}: presetClass={preset_class!r} 不合法")
+            preset_id = ctn.get("presetID")
+            if preset_id is None or not preset_id.isdigit() or int(preset_id) <= 0:
+                fails.append(f"p{page}: presetID={preset_id!r} 不是正整数")
+    for sp_tgt in timing.iter(qn("p:spTgt")):
+        spid = sp_tgt.get("spid")
+        if spid is None or not spid.isdigit() or int(spid) not in shape_ids:
+            fails.append(f"p{page}: p:spTgt spid={spid!r} 不指向本页任何形状")
+    for eff in timing.iter(qn("p:animEffect")):
+        trans = eff.get("transition")
+        if trans is not None and trans not in ("in", "out"):
+            fails.append(f"p{page}: animEffect transition={trans!r} 不合法")
+    return effects
 
 
 def find_content_title(slide):
@@ -541,11 +606,13 @@ def main():
         fails.append(f"宽高比 {ratio:.3f} 不是 16:9")
 
     color_seen = set()
+    anim_effects = 0
     occ_summary = []  # (占用率, 是否关键页)，逐页汇总打印
     slide_w_in = prs.slide_width / 914400
     slide_h_in = prs.slide_height / 914400
     for i, slide in enumerate(prs.slides, 1):
         check_transition(slide, i, fails)
+        anim_effects += check_timing(slide, i, fails)
         check_title_lines(slide, i, warns)
         check_title_quality(slide, i, warns)
         occ_summary.append(check_density(slide, i, warns, slide_w_in, slide_h_in))
@@ -586,6 +653,8 @@ def main():
     print(f"主题: {theme}（来源：{theme_src}）")
     print(check_master(prs, palette_hex, warns))
     print(f"备注覆盖: {notes_covered} / {n}")
+    if anim_effects:
+        print(f"动画: {anim_effects} 个 preset 效果（timing 结构已验，放映效果未验）")
     occ_parts = [f"p{i} {ratio * 100:.0f}%" + ("（关键页）" if key else "")
                  for i, (ratio, key) in enumerate(occ_summary, 1)]
     print("内容占用: " + " · ".join(occ_parts))

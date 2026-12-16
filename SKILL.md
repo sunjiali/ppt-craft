@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.18.0
+version: 1.19.0
 license: MIT
 ---
 
@@ -104,7 +104,10 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    主题色板内 WARN；主题判定顺序 `--theme` 参数 > core properties 标记 >
    default，未知主题跳过配色检查并 WARN）、图片完整性（blob 损坏/占位符
    未填充 FAIL）、转场结构（有 `p:transition` 时验位置序、子元素合法性与
-   spd/dur/dir 枚举，非法 FAIL；无转场不报错）、备注覆盖（统计有备注页数，
+   spd/dur/dir 枚举，非法 FAIL；无转场不报错）、动画 timing 结构
+   （有 `p:timing` 时验位置序、cTn id 唯一、spTgt 指向本页形状、
+   preset/dur/nodeType 枚举，非法 FAIL；无动画不报错，见 pitfalls §14）、
+   备注覆盖（统计有备注页数，
    未全覆盖 WARN 不 FAIL，覆盖率单独打印）、标题行数（内容页标题估算
    >2 行 WARN——action title 上限两行，见 design-spec 可检查化口径）、
    标题质量（内容页标题有效字数 ≤6 字 →「标题过短」WARN，既无动词性词
@@ -151,11 +154,12 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/routes.md` — 六条路线对比表与选型依据（带来源）+ Marp / PptxGenJS 实操节（大纲转 Marp 的对应表、PptxGenJS 原型同大纲实测结论，原型在 `prototypes/pptxgenjs/`）
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/design-research.md` — 优质 PPT 调研（Duarte / Presentation Zen / Airbnb 与 Sequoia / 咨询风 / 2026 趋势 / 苹果 keynote）：每条「原则 → 改法 → 来源」，v1.9.0 起的设计系统升级依据
-- `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真等
+- `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真、
+  动画 timing 可行性结论（§14，spike 在 `prototypes/animation-timing/`）等
 - `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场、图标形状库）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例）
