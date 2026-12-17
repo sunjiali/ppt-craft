@@ -1156,6 +1156,168 @@ def apply_transitions(prs, kind="fade", duration_ms=1200):
         set_transition(slide, kind, duration_ms)
 
 
+# ---------- 进入动画（v1.20.0，v1.19.0 spike 收进主线） ----------
+
+# kind -> (presetID, animEffect filter)。只收已实测的 fade 一档：其余 preset
+# 的 presetID/filter 对照未逐个验证，不许凭表批量上（pitfalls §14）。
+_ENTRANCE_PRESETS = {
+    "fade": (10, "fade"),
+}
+
+
+def _timing_el(parent, tag, **attrs):
+    el = parent.makeelement(qn(tag), {k: str(v) for k, v in attrs.items()})
+    parent.append(el)
+    return el
+
+
+def _timing_cond(parent, delay, evt=None):
+    attrs = {"delay": delay}
+    if evt:
+        attrs["evt"] = evt
+    return _timing_el(parent, "p:cond", **attrs)
+
+
+def _main_seq_children(timing):
+    """在已有 timing 树里找 mainSeq 的 childTnLst（点击 par 的挂载点）。
+
+    找不到 mainSeq 返回 None——调用方据此拒绝合并，绝不覆盖重建已有树：
+    外来 timing（别的工具写的动画）被整棵换掉等于静默删用户动画。
+    """
+    for ctn in timing.iter(qn("p:cTn")):
+        if ctn.get("nodeType") == "mainSeq":
+            children = ctn.find(qn("p:childTnLst"))
+            if children is None:
+                children = _timing_el(ctn, "p:childTnLst")
+            return children
+    return None
+
+
+def _new_timing(sld, alloc_id):
+    """新建 timing 骨架（tnLst → tmRoot → mainSeq），返回 (timing, seq 子节点表)。
+
+    结构与 v1.19.0 spike 逐节点一致（已过检查器 + LibreOffice 往返保留）；
+    效果 par 由 add_entrance 统一追加，新建/合并共用同一条追加路径。
+    """
+    timing = sld.makeelement(qn("p:timing"), {})
+    tn_lst = _timing_el(timing, "p:tnLst")
+    root_par = _timing_el(tn_lst, "p:par")
+    root = _timing_el(root_par, "p:cTn", id=alloc_id(), dur="indefinite",
+                      restart="never", nodeType="tmRoot")
+    root_children = _timing_el(root, "p:childTnLst")
+    seq = _timing_el(root_children, "p:seq", concurrent=1, nextAc="seek")
+    seq_ctn = _timing_el(seq, "p:cTn", id=alloc_id(), dur="indefinite",
+                         nodeType="mainSeq")
+    seq_children = _timing_el(seq_ctn, "p:childTnLst")
+    for lst_tag, evt in (("p:prevCondLst", "onPrev"),
+                         ("p:nextCondLst", "onNext")):
+        cond = _timing_cond(_timing_el(seq, lst_tag), "indefinite", evt=evt)
+        _timing_el(_timing_el(cond, "p:tgtEl"), "p:sldTgt")
+    return timing, seq_children
+
+
+def add_entrance(slide, shape, kind="fade", duration_ms=700, trigger="click"):
+    """给 slide 上的 shape 加一个进入动画，返回该页的 p:timing 元素。
+
+    python-pptx 没有动画 API，直接手写 p:timing 时间轴（结构与验证边界
+    见 pitfalls §14）。目前只支持已实测的一档：kind="fade"（presetID=10、
+    animEffect filter=fade）、trigger="click"（点击触发）；其余 kind/trigger
+    直接报错，不凭 preset 表猜。duration_ms 为淡入时长（正整数毫秒）。
+
+    同页多次调用合并进同一棵 timing 树：每次调用往 mainSeq 追加一个点击
+    par（一次点击一个效果），cTn id 从已有最大值续排、页内唯一。页上已有
+    timing（本函数或外来工具写的）时只追加、绝不覆盖重建；已有树里没有
+    mainSeq 则报错停手，不动原树。shape 必须是本页顶层形状（spTgt 按
+    shape_id 指认，跨页形状会指向悬空）。opt-in：不调用的页没有任何
+    timing 元素，slide XML 与旧版逐字节一致。动画只在放映期存在，
+    PowerPoint 实机放映未验（本机无 PowerPoint），交付演讲型 deck 前
+    请在 PowerPoint 里放映确认。
+    """
+    if kind not in _ENTRANCE_PRESETS:
+        raise ValueError(f"未知进入动画 {kind!r}，可选：{sorted(_ENTRANCE_PRESETS)}"
+                         "（只收已实测档，见 pitfalls §14）")
+    if trigger != "click":
+        raise ValueError(f"未知触发方式 {trigger!r}，目前只支持 'click'"
+                         "（with/after-previous 未实测，见 pitfalls §14）")
+    if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) \
+            or duration_ms <= 0:
+        raise ValueError(f"duration_ms={duration_ms!r} 不是正整数毫秒")
+    if not any(sh._element is shape._element for sh in slide.shapes):
+        raise ValueError("shape 不在本页顶层形状里，动画目标会指向悬空")
+    preset_id, filter_name = _ENTRANCE_PRESETS[kind]
+    sld = slide._element
+    existing = sld.findall(qn("p:timing"))
+    if len(existing) > 1:
+        raise ValueError(f"本页已有 {len(existing)} 个 p:timing（结构非法），"
+                         "拒绝再追加，先修原文件")
+    if existing:
+        timing = existing[0]
+        seq_children = _main_seq_children(timing)
+        if seq_children is None:
+            raise ValueError("本页已有 p:timing 但无 mainSeq，拒绝覆盖重建；"
+                             "请先确认原动画结构")
+        ids = []
+        for ctn in timing.iter(qn("p:cTn")):
+            cid = ctn.get("id")
+            if cid is None or not cid.isdigit() or int(cid) <= 0:
+                raise ValueError(f"已有 timing 的 p:cTn id={cid!r} 不是正整数，"
+                                 "拒绝在其上续排")
+            ids.append(int(cid))
+        next_id = max(ids, default=0) + 1
+    else:
+        timing, seq_children, next_id = None, None, 1
+
+    def alloc_id():
+        nonlocal next_id
+        nid, next_id = next_id, next_id + 1
+        return nid
+
+    if timing is None:
+        timing, seq_children = _new_timing(sld, alloc_id)
+
+    # 一次点击 = 一个 par：onClick 条件 + hold par + preset par
+    # （set 先置可见 + animEffect 淡入），与 spike 的单效果子树逐节点一致。
+    click_ctn = _timing_el(_timing_el(seq_children, "p:par"), "p:cTn",
+                           id=alloc_id(), fill="hold")
+    _timing_cond(_timing_el(click_ctn, "p:stCondLst"),
+                 "indefinite", evt="onClick")
+    hold_ctn = _timing_el(
+        _timing_el(_timing_el(click_ctn, "p:childTnLst"), "p:par"),
+        "p:cTn", id=alloc_id(), fill="hold")
+    _timing_cond(_timing_el(hold_ctn, "p:stCondLst"), 0)
+    preset = _timing_el(
+        _timing_el(_timing_el(hold_ctn, "p:childTnLst"), "p:par"),
+        "p:cTn", id=alloc_id(), presetID=preset_id, presetClass="entr",
+        presetSubtype=0, fill="hold", grpId=0, nodeType="clickEffect")
+    _timing_cond(_timing_el(preset, "p:stCondLst"), 0)
+    preset_children = _timing_el(preset, "p:childTnLst")
+
+    set_el = _timing_el(preset_children, "p:set")
+    set_bhvr = _timing_el(set_el, "p:cBhvr")
+    set_ctn = _timing_el(set_bhvr, "p:cTn", id=alloc_id(), dur=1, fill="hold")
+    _timing_cond(_timing_el(set_ctn, "p:stCondLst"), 0)
+    _timing_el(_timing_el(set_bhvr, "p:tgtEl"), "p:spTgt", spid=shape.shape_id)
+    attr = _timing_el(_timing_el(set_bhvr, "p:attrNameLst"), "p:attrName")
+    attr.text = "style.visibility"
+    _timing_el(_timing_el(set_el, "p:to"), "p:strVal", val="visible")
+
+    eff = _timing_el(preset_children, "p:animEffect",
+                     transition="in", filter=filter_name)
+    eff_bhvr = _timing_el(eff, "p:cBhvr")
+    _timing_el(eff_bhvr, "p:cTn", id=alloc_id(), dur=duration_ms)
+    _timing_el(_timing_el(eff_bhvr, "p:tgtEl"), "p:spTgt", spid=shape.shape_id)
+
+    if not existing:
+        # timing 位：cSld/clrMapOvr/transition 之后、extLst 之前，插错判损坏。
+        idx = 0
+        for i, child in enumerate(sld):
+            if child.tag in (qn("p:cSld"), qn("p:clrMapOvr"),
+                             qn("p:transition")):
+                idx = i + 1
+        sld.insert(idx, timing)
+    return timing
+
+
 # ---------- 演讲者备注（v1.7.0） ----------
 
 def add_notes(slide, text):

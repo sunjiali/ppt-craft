@@ -103,7 +103,7 @@
 - 复合图标的「镂空」是底色形状盖上去，不是真布尔挖洞——底面换色
   （卡面/深色页）时镂空色要跟着换，否则露出色块。
 
-## 14. 动画 timing XML：可做，最小路径已实测（v1.19.0 spike）
+## 14. 动画 timing XML：可做，fade 进入已进主线（v1.19.0 spike → v1.20.0 API）
 
 - 现象：python-pptx 没有任何动画 API（比转场更彻底——转场至少只是一个
   元素，动画是整棵 `p:timing` 时间轴）。要给形状加进入动画，只能手写
@@ -124,13 +124,24 @@
 - 检查器面已落地：`check_pptx` 有 `p:timing` 时验位置序、tnLst 唯一、
   cTn id 唯一、dur/presetClass/nodeType 枚举、spTgt 指向本页形状，
   非法 FAIL（正反用例在 pytest）；无动画的旧 deck 输出不变。
+- v1.20.0 已收进主线：`deck_lib.add_entrance(slide, shape,
+  kind="fade", duration_ms=700, trigger="click")`。同页多次调用合并进
+  同一棵树——每次调用往 mainSeq 追加一个点击 par，cTn id 从已有最大值
+  续排（骨架 2 个 + 每效果 5 个）；页上已有 timing（spike 或外来工具
+  写的）只追加、绝不覆盖重建，无 mainSeq 或 id 非法直接报错且不动原树。
+  未知 kind/trigger、非正整数时长、跨页形状都报错，不留半棵树。
+  双形状双点击实测：检查器动画计数=2 零 WARN，LO 往返后两个 preset
+  效果/filter/id 保留、spid 随重编号同步（LO 会把点击 cond 的
+  `evt="onClick"` 归一化掉、只留 `delay="indefinite"`，mainSeq 里
+  indefinite 本身即等待点击，属 LO 回写口径）；旧示例 slide XML
+  逐字节不变（opt-in）。
 - 验证边界（诚实说明）：**PowerPoint 实机放映未验**（本机无
   PowerPoint），与转场 §11 同级——结构对照 ECMA-376 + LO 往返保留
   是目前能到的最强证据。只验了 fade 一个 preset；其余 preset
   （fly/wipe/zoom…）的 presetID/filter 对照表未逐个实测，不许凭表
-  批量上。多形状/多点击的 id 分配、段落级 build（`p:bldLst`）、
-  with/after-previous 触发都还没做——进主线时按 BACKLOG 后续条目
-  一次只加一档、每档过检查器正反用例。
+  批量上，API 对未知 kind 直接报错。段落级 build（`p:bldLst`）、
+  with/after-previous 触发仍未做——后续一次只加一档、每档过检查器
+  正反用例。
 
 ## 来源
 

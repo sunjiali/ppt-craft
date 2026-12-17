@@ -101,7 +101,11 @@ Full spec: [references/design-spec.md](references/design-spec.md).
 
 ## Limitations
 
-- No animations or transitions (python-pptx doesn't support them).
+- Animations are one measured tier only: click-triggered fade entrance
+  (`deck_lib.add_entrance`, hand-written timing XML) plus slide transitions
+  (`set_transition`); other presets/triggers are unverified and rejected.
+  Playback in PowerPoint itself is not verified on this machine — check
+  before a real talk (see `references/pitfalls.md` §11/§14).
 - LibreOffice rendering differs slightly from PowerPoint; do a final check in PowerPoint before important deliveries.
 - The overflow check is a heuristic estimate — it complements, not replaces, visual inspection.
 - CJK font and palette are theme-driven: `new_deck(theme="inkblue-windows")` switches to Microsoft YaHei + deep blue for Windows delivery, `theme="dark"` gives a dark deck; the no-arg default is unchanged from earlier versions.

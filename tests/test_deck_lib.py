@@ -921,3 +921,109 @@ def test_checker_fails_on_duplicate_ctn_id_and_dangling_sptgt(tmp_path):
         r = _run_checker(p)
         assert r.returncode == 1, r.stdout
         assert needle in r.stdout
+
+
+# ---------- 进入动画 API（v1.20.0，spike 收进 deck_lib） ----------
+
+def _entrance_deck():
+    prs = dl.new_deck()
+    s = dl.bullets(
+        prs, "两个强调框依次点击淡入，其余内容保持静态",
+        [("静态区", "标题与要点不带动画，放映开始即可见"),
+         ("动画区", "下方两框各一次点击、700ms 淡入")],
+        page_no=1, total=1, kicker="ENTRANCE ANIMATION")
+    box1 = dl.add_text(s, 0.67, 5.35, 8.6, 0.55,
+                       [("▶ 第一次点击淡入（fade · 700ms）",
+                         dict(size=20, bold=True, color="accent"))])
+    box2 = dl.add_text(s, 0.67, 6.05, 8.6, 0.55,
+                       [("▶ 第二次点击淡入（fade · 700ms）",
+                         dict(size=20, bold=True, color="secondary"))])
+    dl.add_notes(s, "动画页：点击两次，两框依次淡入。\n"
+                    "时长提示：本页只验证动画结构，讲 30 秒即可。")
+    return prs, s, box1, box2
+
+
+def test_add_entrance_double_click_merges_one_tree(tmp_path):
+    """双形状双点击：同一棵 timing 树、id 续排唯一、检查器动画计数=2。"""
+    prs, s, box1, box2 = _entrance_deck()
+    assert s._element.find(qn("p:timing")) is None  # opt-in：不调用无 timing
+    t1 = dl.add_entrance(s, box1)
+    t2 = dl.add_entrance(s, box2, duration_ms=450)
+    assert t1 is t2
+    assert len(s._element.findall(qn("p:timing"))) == 1
+    assert len(t1.findall(qn("p:tnLst"))) == 1
+    ids = [int(c.get("id")) for c in t1.iter(qn("p:cTn"))]
+    assert ids == list(range(1, 13))  # 骨架 2 + 每效果 5，续排不重号
+    presets = [c for c in t1.iter(qn("p:cTn")) if c.get("presetID")]
+    assert [c.get("presetID") for c in presets] == ["10", "10"]
+    assert all(c.get("presetClass") == "entr"
+               and c.get("nodeType") == "clickEffect" for c in presets)
+    clicks = [c for c in t1.iter(qn("p:cond")) if c.get("evt") == "onClick"]
+    assert len(clicks) == 2  # 每次点击一个 par
+    spids = [e.get("spid") for e in t1.iter(qn("p:spTgt"))]
+    assert spids == [str(box1.shape_id)] * 2 + [str(box2.shape_id)] * 2
+    durs = [c.get("dur") for c in t1.iter(qn("p:cTn"))
+            if c.getparent().tag == qn("p:cBhvr")
+            and c.getparent().getparent().tag == qn("p:animEffect")]
+    assert durs == ["700", "450"]
+    p = str(tmp_path / "entrance.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout
+    assert "动画: 2 个 preset 效果" in r.stdout
+    assert "结果: PASS" in r.stdout
+
+
+def test_add_entrance_merges_into_existing_timing():
+    """已有 timing（spike 写的）只追加不重建：同一元素、id 从最大值续排。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "build_spike",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                     "prototypes", "animation-timing", "build_spike.py"))
+    spike = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(spike)
+    prs, s, box1, box2 = _entrance_deck()
+    spike.add_fade_entrance(s, box1)
+    before = s._element.find(qn("p:timing"))
+    merged = dl.add_entrance(s, box2)
+    assert merged is before
+    ids = [int(c.get("id")) for c in merged.iter(qn("p:cTn"))]
+    assert ids == list(range(1, 13))
+    # 无 mainSeq 的外来 timing：报错且原树不动（不许覆盖重建）
+    prs2, s2, b1, _ = _entrance_deck()
+    sld = s2._element
+    timing = sld.makeelement(qn("p:timing"), {})
+    tn_lst = timing.makeelement(qn("p:tnLst"), {})
+    timing.append(tn_lst)
+    sld.append(timing)
+    with pytest.raises(ValueError, match="mainSeq"):
+        dl.add_entrance(s2, b1)
+    assert s2._element.find(qn("p:timing")) is timing
+    assert len(list(timing.iter(qn("p:cTn")))) == 0
+
+
+def test_add_entrance_guards():
+    prs, s, box1, _ = _entrance_deck()
+    with pytest.raises(ValueError, match="未知进入动画"):
+        dl.add_entrance(s, box1, kind="fly")
+    with pytest.raises(ValueError, match="触发方式"):
+        dl.add_entrance(s, box1, trigger="after")
+    for bad in (0, -5, "700", True):
+        with pytest.raises(ValueError, match="duration_ms"):
+            dl.add_entrance(s, box1, duration_ms=bad)
+    other = dl.blank(prs)
+    foreign = dl.add_text(other, 0.67, 1, 5, 0.5,
+                          [("别页的框", dict(size=20))])
+    with pytest.raises(ValueError, match="不在本页"):
+        dl.add_entrance(s, foreign)
+    assert s._element.find(qn("p:timing")) is None  # 报错不留半棵树
+
+
+def test_add_entrance_position_with_transition():
+    """timing 落在 transition 之后；先动画后转场顺序也不乱。"""
+    prs, s, box1, _ = _entrance_deck()
+    dl.add_entrance(s, box1)
+    dl.set_transition(s, "fade", 600)
+    tags = [c.tag.split("}")[-1] for c in s._element]
+    assert tags.index("transition") < tags.index("timing")

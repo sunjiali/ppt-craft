@@ -7,19 +7,18 @@
 
 ## 待办（按优先级排序）
 
-### 1. 动画进主线：deck_lib 单形状 fade 进入动画 API
-- 目标：把 v1.19.0 spike（prototypes/animation-timing/，结论「可做」见
-  pitfalls §14）收进 deck_lib：`add_entrance(slide, shape, kind="fade",
-  duration_ms=700, trigger="click")`，只支持已实测的 fade 一档；
-  同页多次调用须合并进同一棵 timing 树（cTn id 页内唯一续排、每次点击
-  一个 par），已有 timing 的页不许覆盖重建。opt-in：不调用的 deck
-  slide XML 与旧版逐字节一致。
-- 验收：双形状双点击 deck check_pptx PASS（动画计数=2）；LibreOffice
-  往返转换 timing 保留、渲染目检无截断/重叠；旧示例回归 PASS 且
-  slide XML 不变；pytest 覆盖 id 续排、重复调用合并、未知 kind 报错。
-  PowerPoint 放映未验的边界在 SKILL.md/pitfalls 明说，不许宣称已验。
+（暂空——下一轮按调研轮补 3–5 条带验收标准的新条目。）
 
 ## 已完成
+
+- v1.20.0 动画进主线：deck_lib 单形状 fade 进入动画 API
+  （`add_entrance(slide, shape, kind="fade", duration_ms=700,
+  trigger="click")`，只支持已实测 fade 一档，未知 kind/trigger 报错；
+  同页多次调用合并同一棵 timing 树、cTn id 续排、每次点击一个 par，
+  已有 timing 只追加不覆盖重建、无 mainSeq 报错不动原树；双形状双点击
+  check_pptx PASS 动画计数=2 零 WARN，LibreOffice 往返两效果保留、
+  渲染目检干净，旧示例 slide XML 逐字节不变，pytest 67→71；
+  PowerPoint 放映未验边界入 SKILL.md/pitfalls §14）
 
 - v1.19.0 动画 timing XML 可行性调研（spike：prototypes/animation-timing/
   一页一文本框点击 fade 700ms，check_pptx PASS 零 WARN；LibreOffice

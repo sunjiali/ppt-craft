@@ -1,5 +1,58 @@
 # Changelog
 
+## v1.20.0 — 2026-12-17
+
+Fade entrance animation enters `deck_lib` (BACKLOG item 1, closing the
+v1.19.0 spike):
+
+- `deck_lib.add_entrance(slide, shape, kind="fade", duration_ms=700,
+  trigger="click")` hand-writes the `p:timing` tree (python-pptx has no
+  animation API), node-for-node the spike's measured structure:
+  `tmRoot → mainSeq → click par → hold par → preset par (presetID=10,
+  presetClass=entr, nodeType=clickEffect) → set(style.visibility) +
+  animEffect(transition=in, filter=fade)`, targeted via `p:spTgt spid`.
+  Only the measured tier ships: unknown `kind`/`trigger`, non-positive
+  or non-integer `duration_ms`, and shapes not on the slide all raise
+  `ValueError` before anything is written.
+- Same-slide calls merge into one timing tree: each call appends one
+  click `par` to the existing `mainSeq` and continues `cTn` ids from
+  the current maximum (skeleton 2 ids + 5 per effect), so ids stay
+  unique per slide. A slide that already carries timing — from the
+  spike or a foreign tool — is appended to, never rebuilt; a tree
+  without `mainSeq` (or with illegal cTn ids) raises and leaves the
+  original tree untouched rather than silently deleting someone's
+  animation. Strictly opt-in: slides that never call it contain no
+  timing element.
+- SKILL.md gains the entrance-animation rule with the playback
+  boundary stated; `references/pitfalls.md` §14 records the merge
+  semantics and LibreOffice's round-trip normalization (below);
+  README's stale "no animations or transitions" limitation corrected.
+
+Verified: purpose-built two-shape/two-click deck `check_pptx` PASS
+with zero WARNs (animation line reports 2 preset effects, cTn ids
+1–12 sequential, spTgt pointing at the two boxes); LibreOffice 24.2
+converts it to PDF (render-inspected: no truncation/overlap, both
+boxes in final state as expected for static export) and back to PPTX
+with both preset effects, `filter=fade`, and ids 1–12 preserved and
+`spid` remapped to LibreOffice's renumbered shapes — the round-tripped
+file also passes `check_pptx`. One normalization measured: LibreOffice
+drops `evt="onClick"` from the click conditions on rewrite, keeping
+`delay="indefinite"` (which in `mainSeq` itself means wait-for-click).
+Regression is byte-level: both example decks rebuilt in a scratch copy
+have slide XML SHA-256-identical to the committed v1.19.0 examples and
+`check_pptx` PASS with zero WARNs. pytest 67 → 71 (double-click merge
++ id continuation + checker end-to-end, merge into spike-written
+timing without rebuild, no-mainSeq refusal leaving the tree untouched,
+kind/trigger/duration/foreign-shape guards, timing-after-transition
+position).
+Residual: PowerPoint itself is not available on this machine, so
+playback is **not** verified — evidence stops at ECMA-376 structure +
+checker + LibreOffice round-trip preservation, the same boundary as
+transitions (pitfalls §11/§14). Only the fade preset with click
+trigger is measured; other presets, paragraph builds (`p:bldLst`),
+and with/after-previous triggers remain unverified and are rejected
+by the API rather than guessed.
+
 ## v1.19.0 — 2026-12-16
 
 Animation timing-XML feasibility spike (BACKLOG item 1):

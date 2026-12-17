@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.19.0
+version: 1.20.0
 license: MIT
 ---
 
@@ -84,6 +84,15 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
   python-pptx 无此 API，组件直接写 slide XML 的 `p:transition` 元素——位置插错
   PowerPoint 会判文件损坏（见 pitfalls 第 11 条）。转场只在放映时可见，
   PDF/图片导出看不到，交付演讲型 deck 时再加，阅读型 deck 一般不加。
+- 进入动画（可选，v1.20.0）：`add_entrance(slide, shape, kind="fade",
+  duration_ms=700, trigger="click")` 给单个形状加点击淡入——目前只支持
+  已实测的 fade 一档，其余 kind/trigger 直接报错（不凭 preset 表猜）。
+  同页多次调用合并进同一棵 timing 树（每次点击一个效果、cTn id 续排），
+  已有 timing 的页只追加不覆盖重建；不调用的页 slide XML 与旧版逐字节
+  一致。动画只在放映期可见、静态导出以最终态呈现，**PowerPoint 实机
+  放映未验**（本机无 PowerPoint，证据止于结构校验 + LibreOffice 往返
+  保留，见 pitfalls §14）；演讲型 deck 交付前在 PowerPoint 里放映确认，
+  阅读型 deck 一般不加。
 - 图标（v1.17.0）：`icon(slide, name, x, y, size, color, cutout)` 共 8 个
   （check/warning/arrow/gear/star/clock/info/cross），MSO autoshapes 拼画、
   只从 PALETTE 取色、不引外部图片；`bullets(..., icons=[...])` 逐条替换
@@ -155,11 +164,11 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/design-spec.md` — 网格/字阶/配色/图表/密度规范速查（带来源）
 - `references/design-research.md` — 优质 PPT 调研（Duarte / Presentation Zen / Airbnb 与 Sequoia / 咨询风 / 2026 趋势 / 苹果 keynote）：每条「原则 → 改法 → 来源」，v1.9.0 起的设计系统升级依据
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真、
-  动画 timing 可行性结论（§14，spike 在 `prototypes/animation-timing/`）等
-- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场、图标形状库）
+  动画 timing 结论与进入动画 API 边界（§14，spike 在 `prototypes/animation-timing/`）等
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场、图标形状库、fade 进入动画）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫）
