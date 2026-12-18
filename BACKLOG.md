@@ -7,7 +7,72 @@
 
 ## 待办（按优先级排序）
 
-（暂空——下一轮按调研轮补 3–5 条带验收标准的新条目。）
+- [ ] chart_page 图表类型扩展（bar 横条 / line 折线）：现状 chart_page
+  写死 `XL_CHART_TYPE.COLUMN_CLUSTERED`，类目名长（横条更可读）与
+  时间序列趋势（折线）两类常见数据只能硬套竖柱。加 `kind` 参数
+  （默认 `"column"`，另 `"bar"` / `"line"`），未知 kind 报错且不建页。
+  验收：①默认 kind 重建两示例 deck，slide XML 与 v1.20.1 示例逐字节
+  一致（不改既有行为）；②bar/line 各造一页验证 deck，check_pptx
+  PASS 零 WARN，图表为原生 chart part（非形状拼图），数据标签/轴
+  字体/颜色仍跟随主题（v1.14.0 口径，含 a:ea 节点）；③bar 类目
+  顺序与传入顺序一致（python-pptx 横条默认倒序，须实测并处理，
+  不许靠目测猜）；line 数据标签位置/线宽/标记点实测不重叠；
+  ④LibreOffice 渲染目检两页无截断/重叠，pytest 新增用例全过，
+  旧示例回归 check PASS；⑤SKILL.md/pitfalls 记录 bar 倒序与
+  line 标签的实测结论。
+
+- [ ] check_pptx 图片有效 DPI 与非等比拉伸检查：pitfalls §8 定了
+  「显示尺寸 ×150 DPI、不许同时给 width+height 拉变形」，但检查器
+  现只验图片 blob 可解码（v1.2.0），规则无机器执行。给 check_picture
+  加：按 crop 后的有效像素 ÷ 显示英寸算有效 DPI，<100 WARN（报
+  实测 DPI 与页码）；显示宽高比与 crop 后源图宽高比偏差 >2% WARN
+  （疑似拉伸）。只 WARN 不 FAIL（模糊/变形是质量判断不是文件损坏）。
+  验收：①合成三例——低清大图命中 DPI WARN、拉伸图命中比例 WARN、
+  add_image_cover 正常裁切图零命中（crop 必须计入有效像素，不许
+  误报）；②两示例 deck 回归零新增 WARN；③pytest 正反用例全过；
+  ④阈值（100 DPI / 2%）与 pitfalls §8 的 150 DPI 建议关系写清
+  （建议值 vs 报警值），不许两处口径打架。
+
+- [ ] add_entrance 触发档扩展（with/after-previous）：pitfalls §14
+  残余——现只验了 click 一档，with/after-previous 未做。本轮只加
+  触发档、不加新 preset：`trigger="with_previous"` /
+  `"after_previous"`（nodeType 与 delay 结构对照 ECMA-376 手写，
+  与上一效果同属一个点击 par 或紧随其后，具体树形以实测为准；
+  页上无前置效果时报错，不许生成悬空的 with/after）。
+  验收：①click 默认档输出与 v1.20.0 逐字节一致；②三形状
+  click+with+after 验证 deck check_pptx PASS 零 WARN（检查器
+  nodeType 枚举须覆盖新档，非法组合 FAIL 有反例）；③LibreOffice
+  往返转 PPTX 后三效果 preset/filter/nodeType 保留（LO 归一化
+  差异如实记录，同 §14 的 evt 归一化口径）；④pytest 全过、旧
+  示例回归 PASS；⑤pitfalls §14 更新触发档结论，PowerPoint
+  放映未验边界不许丢。
+
+- [ ] 图片/图表 alt text（无障碍）：design-research §5 已把无障碍
+  列为设计项，但 deck_lib 图片版式（image_full/image_side/
+  gallery4/add_image_cover）与 chart_page 都不写替代文本，读屏
+  与 PowerPoint 无障碍检查器全报缺失。加 `alt` 参数写入
+  `p:cNvPr/@descr`（图表写 graphicFrame 的 cNvPr）；check_pptx
+  打印 alt 覆盖汇总行（同备注覆盖口径，只统计不 WARN，避免
+  旧 deck 一夜全黄）。验收：①不传 alt 时两示例 deck slide XML
+  逐字节不变；②传 alt 的图片页+图表页 descr 实读回一致，
+  check_pptx 覆盖行计数正确；③LibreOffice 往返后 descr 保留
+  （实测，不保留就如实记 pitfalls 并降级为「仅 PowerPoint 面」
+  说明）；④pytest 全过、旧示例回归 PASS；⑤SKILL.md 加 alt
+  写作一句规范（说清图传达的信息，不复述标题）。
+
+- [ ] 目录页内部跳转链接（toc 可点击）：toc 现为纯文本，阅读型
+  deck 在 PowerPoint/PDF 里点目录跳不到章节页。python-pptx 无
+  内部跳转 API，须 XML 层给 run 挂 `a:hlinkClick`
+  （action="ppaction://hlinksldjump" + r:id 指向目标 slide 的
+  rel）。toc 加可选 `targets`（与 items 等长的 slide 对象或
+  页序号列表），不传行为不变。验收：①不传 targets 时示例
+  deck slide XML 逐字节一致；②传 targets 的验证 deck：每条
+  hlinkClick 的 r:id 能解析到本包内目标 slide part，check_pptx
+  新增链接检查（悬空 r:id / action 非法 FAIL，有反例），
+  PASS 零 WARN；③LibreOffice 转 PDF 后链接保留可点（实测
+  PDF link annotation 指向正确页；不保留则如实记录并只宣称
+  PowerPoint 面）；④pytest 全过、旧示例回归 PASS；
+  ⑤pitfalls 新增一节记内部跳转的 XML 结构与验证边界。
 
 ## 已完成
 

@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.20.1 — 2026-12-18
+
+Research round (docs only, no code change): the BACKLOG queue was
+empty after v1.20.0, so this round refills it with five items, each
+with hard acceptance criteria, derived from measured residual risks
+and python-pptx capability boundaries:
+
+1. `chart_page` chart kinds (`bar` / `line` beside the hardcoded
+   clustered column) — including the measured category-order trap
+   for horizontal bars; default output must stay byte-identical.
+2. `check_pptx` effective-DPI and aspect-distortion warnings for
+   pictures — pitfalls §8's 150 DPI / no-stretch rules currently
+   have no machine enforcement (the checker only verifies the blob
+   decodes); crop must count toward effective pixels.
+3. `add_entrance` with/after-previous triggers — the §14 residual;
+   one tier at a time, no new presets, PowerPoint playback boundary
+   kept explicit.
+4. Alt text (`p:cNvPr/@descr`) for image layouts and charts, with
+   a coverage summary line in the checker (counted, not warned, so
+   old decks don't turn yellow overnight).
+5. Clickable TOC internal slide-jump links (`a:hlinkClick` +
+   `ppaction://hlinksldjump`), with checker validation of the
+   relationship targets.
+
+Verified: docs-only diff (BACKLOG.md, CHANGELOG.md, SKILL.md
+version); example decks `check_pptx` PASS and pytest re-run before
+release (results in the release report). No layout, checker, or
+library behaviour changes in this version.
+
 ## v1.20.0 — 2026-12-17
 
 Fade entrance animation enters `deck_lib` (BACKLOG item 1, closing the
