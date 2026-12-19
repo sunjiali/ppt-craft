@@ -7,20 +7,6 @@
 
 ## 待办（按优先级排序）
 
-- [ ] chart_page 图表类型扩展（bar 横条 / line 折线）：现状 chart_page
-  写死 `XL_CHART_TYPE.COLUMN_CLUSTERED`，类目名长（横条更可读）与
-  时间序列趋势（折线）两类常见数据只能硬套竖柱。加 `kind` 参数
-  （默认 `"column"`，另 `"bar"` / `"line"`），未知 kind 报错且不建页。
-  验收：①默认 kind 重建两示例 deck，slide XML 与 v1.20.1 示例逐字节
-  一致（不改既有行为）；②bar/line 各造一页验证 deck，check_pptx
-  PASS 零 WARN，图表为原生 chart part（非形状拼图），数据标签/轴
-  字体/颜色仍跟随主题（v1.14.0 口径，含 a:ea 节点）；③bar 类目
-  顺序与传入顺序一致（python-pptx 横条默认倒序，须实测并处理，
-  不许靠目测猜）；line 数据标签位置/线宽/标记点实测不重叠；
-  ④LibreOffice 渲染目检两页无截断/重叠，pytest 新增用例全过，
-  旧示例回归 check PASS；⑤SKILL.md/pitfalls 记录 bar 倒序与
-  line 标签的实测结论。
-
 - [ ] check_pptx 图片有效 DPI 与非等比拉伸检查：pitfalls §8 定了
   「显示尺寸 ×150 DPI、不许同时给 width+height 拉变形」，但检查器
   现只验图片 blob 可解码（v1.2.0），规则无机器执行。给 check_picture
@@ -75,6 +61,13 @@
   ⑤pitfalls 新增一节记内部跳转的 XML 结构与验证边界。
 
 ## 已完成
+
+- v1.21.0 chart_page 图表类型扩展（kind=column 默认/bar 横条/line 折线，
+  未知 kind 报错不建页；bar 类目顺序靠 reverse_order + valAx crosses=max
+  与传入一致、数值标签回图表下方，line 线宽 2.75pt+圆标记点+ABOVE 标签；
+  默认 kind 重建两示例 slide 与 chart XML 逐字节不变，bar/line 验证 deck
+  check_pptx PASS 零 WARN、LibreOffice 目检干净，pytest 71→75；
+  bar 图例顺序被渲染器倒置为已知残余，见 pitfalls §6.6）
 
 - v1.20.0 动画进主线：deck_lib 单形状 fade 进入动画 API
   （`add_entrance(slide, shape, kind="fade", duration_ms=700,

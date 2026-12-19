@@ -40,6 +40,20 @@
 - 做法：`data_labels.show_value = True` 显式开启并设字体/颜色/位置；
   `chart.has_title = False`。deck_lib.chart_page 已按此实现（2026-12-08 实测修复）。
 
+## 6.6 横条类目倒序与折线标签（v1.21.0 实测）
+- 现象：`BAR_CLUSTERED` 默认把传入的第一个类目画在最底部，整列上下
+  与传入顺序颠倒；只设 `category_axis.reverse_order = True` 后首类目
+  回到顶部，但数值轴刻度标签随之跑到图表上方。
+- 做法：reverse_order 之外再把 valAx 的 `c:crosses` 设为 `max`
+  （python-pptx 无 API，XML 层改），数值标签才回到图表下方。
+  deck_lib.chart_page(kind="bar") 已按此实现，LibreOffice 渲染实测
+  类目顺序与传入一致。附带实测：多系列 bar 的图例顺序被渲染器
+  倒置（后加的系列排前面），属渲染器行为，未做修正。
+- 折线：数据标签位置 `OUTSIDE_END` 对折线非法，只能 `ABOVE`；
+  系列色走 `ser.format.line`（2.75pt）+ 标记点填充，`ser.format.fill`
+  对折线不画。多系列数值贴近时 ABOVE 标签仍可能相撞，目检留意；
+  必要时拉开系列或改竖柱。chart_page(kind="line") 已按此实现。
+
 ## 7. 主题色漂移
 - 现象：用 `MSO_THEME_COLOR` 或不设色，换个 PowerPoint 主题整套配色变样；
   或每页手写色值写出五种蓝。

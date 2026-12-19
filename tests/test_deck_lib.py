@@ -1027,3 +1027,67 @@ def test_add_entrance_position_with_transition():
     dl.set_transition(s, "fade", 600)
     tags = [c.tag.split("}")[-1] for c in s._element]
     assert tags.index("transition") < tags.index("timing")
+
+
+# ---------- chart_page 图表类型扩展（v1.21.0） ----------
+
+def test_chart_page_bar_category_order_and_theme():
+    """bar：类目顺序与传入一致靠 reverse_order + valAx crosses=max
+    （默认渲染首类目在底、只 reverse 时数值标签跑顶部，pitfalls
+    §6.6 实测）；系列填充/标签字体仍跟随主题（含 a:ea）。"""
+    prs = dl.new_deck()
+    s = dl.chart_page(prs, "长类目名横条更可读", ["第一类目", "第二类目"],
+                      [("今年", [42, 28], "secondary")],
+                      ["注解"], 1, 1, unit="万件", kind="bar")
+    ch = _chart_of(s)
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
+    assert ch.chart_type == XL_CHART_TYPE.BAR_CLUSTERED
+    assert ch.category_axis.reverse_order is True
+    crosses = ch.value_axis._element.find(qn("c:crosses"))
+    assert crosses is not None and crosses.get("val") == "max"
+    ser = ch.series[0]
+    assert str(ser.format.fill.fore_color.rgb) == str(dl.PALETTE["secondary"])
+    assert ser.data_labels.position == XL_LABEL_POSITION.OUTSIDE_END
+    assert str(ser.data_labels.font.color.rgb) == str(dl.PALETTE["ink"])
+    ea = ch.category_axis.tick_labels.font._rPr.find(qn("a:ea"))
+    assert ea is not None and ea.get("typeface") == dl.FONT_ZH
+
+
+def test_chart_page_line_series_styling():
+    """line：系列色走线条（2.75pt）+ 圆标记点填充，不走面填充；
+    数据标签 ABOVE（OUTSIDE_END 对折线非法）；不平滑。"""
+    prs = dl.new_deck()
+    s = dl.chart_page(prs, "趋势连续走高三倍", ["一月", "二月", "三月"],
+                      [("今年", [12, 28, 42], "secondary"),
+                       ("去年", [9, 14, 20], "accent")],
+                      ["注解"], 1, 1, kind="line")
+    ch = _chart_of(s)
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_MARKER_STYLE
+    assert ch.chart_type == XL_CHART_TYPE.LINE_MARKERS
+    for ser, ckey in zip(ch.series, ("secondary", "accent")):
+        assert str(ser.format.line.color.rgb) == str(dl.PALETTE[ckey])
+        assert ser.format.line.width.pt == 2.75
+        assert ser.marker.style == XL_MARKER_STYLE.CIRCLE
+        assert ser.marker.size == 7
+        assert str(ser.marker.format.fill.fore_color.rgb) == str(dl.PALETTE[ckey])
+        assert ser.smooth is False
+        assert ser.data_labels.position == XL_LABEL_POSITION.ABOVE
+        assert str(ser.data_labels.font.color.rgb) == str(dl.PALETTE["ink"])
+
+
+def test_chart_page_unknown_kind_raises_without_slide():
+    prs = dl.new_deck()
+    with pytest.raises(ValueError, match="kind"):
+        dl.chart_page(prs, "标题", ["A"], [("系列", [1], "secondary")],
+                      ["注解"], 1, 1, kind="pie")
+    assert len(prs.slides._sldIdLst) == 0     # 报错不建页
+
+
+def test_chart_page_default_kind_is_column():
+    prs = dl.new_deck()
+    s = dl.chart_page(prs, "默认仍是竖柱图", ["甲类", "乙类"],
+                      [("系列", [1, 2], "secondary")], ["注解"], 1, 1)
+    from pptx.enum.chart import XL_CHART_TYPE
+    ch = _chart_of(s)
+    assert ch.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED
+    assert ch.category_axis.reverse_order is False

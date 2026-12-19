@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.21.0 — 2026-12-19
+
+`chart_page` chart kinds (BACKLOG item 1): `kind="column"` (default,
+clustered column, unchanged) / `"bar"` (horizontal bars for long
+category names) / `"line"` (markers line for time-series trends);
+unknown kinds raise `ValueError` before any slide is created.
+
+- Bar category order measured, not guessed: renderers draw the first
+  category at the bottom by default; `category_axis.reverse_order`
+  alone moves the value-axis labels to the top of the chart, so the
+  value axis `c:crosses` is also set to `max` (XML layer, no
+  python-pptx API) to bring them back below. LibreOffice render
+  confirms input order top-to-bottom. Known residual: multi-series
+  bar legends render in reverse series order (renderer behaviour,
+  pitfalls §6.6).
+- Line series colour goes through the line (2.75 pt) plus circle
+  markers (7 pt, series fill, bg outline), `smooth=False`; data
+  labels sit `ABOVE` (`OUTSIDE_END` is invalid for line charts).
+  Labels can still collide when series values are close — noted in
+  pitfalls §6.6.
+- Theme internals (tick/legend/axis-title/data-label fonts incl.
+  `a:ea`, axis/gridline colours) apply to all three kinds unchanged.
+
+Verified: default-kind rebuild of both example decks is byte-identical
+in every slide XML and the chart part vs v1.20.1; bar+line
+verification deck `check_pptx` PASS with zero WARN, native chart
+parts confirmed, LibreOffice render inspected clean (no truncation /
+overlap); both example decks regression PASS; pytest 71 → 75.
+
 ## v1.20.1 — 2026-12-18
 
 Research round (docs only, no code change): the BACKLOG queue was

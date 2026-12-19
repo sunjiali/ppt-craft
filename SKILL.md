@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.20.1
+version: 1.21.0
 license: MIT
 ---
 
@@ -59,7 +59,7 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 从 `scripts/deck_lib.py` 的版式组件里选，每页只用一种主版式：
 封面（另有 cover_hero 大字变体，标题 ≤18 字、只要一句副题时用）/ 目录 /
 章节过渡（可带 sections 章节进度圆点）/ 左文右图 / 上标题下三卡 / 原生表格页（数据行 >8 自动分页、重复表头）/ 对比页 /
-图表页（原生图表+右侧注解）/ 大数字页（size 参数：默认 110 pt，演讲型可传 150 keynote 档）/ 全幅图片页 / 图文侧栏页 / 四宫格图页 /
+图表页（原生图表+右侧注解，`kind=` column 竖柱默认 / bar 横条 / line 折线）/ 大数字页（size 参数：默认 110 pt，演讲型可传 150 keynote 档）/ 全幅图片页 / 图文侧栏页 / 四宫格图页 /
 时间线页 / 大引言页 / KPI 指标带页 / 结尾页。要点/卡片标记可用图标形状库
 （`bullets/cards3` 的 `icons=` 参数，8 个主题色 autoshape 图标，见下）。图片一律走 `add_image_cover`
 裁剪填充，不许拉伸贴图。

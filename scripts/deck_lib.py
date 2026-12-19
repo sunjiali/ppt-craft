@@ -15,7 +15,8 @@ from pptx.oxml.ns import qn, nsdecls
 from pptx.opc.constants import CONTENT_TYPE as _CT, RELATIONSHIP_TYPE as _RT
 from pptx.parts.slide import SlideLayoutPart
 from pptx.chart.data import CategoryChartData
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION
+from pptx.enum.chart import (XL_CHART_TYPE, XL_LEGEND_POSITION,
+                             XL_LABEL_POSITION, XL_MARKER_STYLE)
 import copy
 import math
 import uuid
@@ -599,14 +600,34 @@ def _chart_font(font, size=12, color="ink"):
         el.set("typeface", FONT_ZH)
 
 
-def chart_page(prs, title, categories, series, notes, page_no, total,
-               kicker=None, source="", unit=""):
-    """原生条形图 + 右侧注解。series=[(系列名, [数值], PALETTE键)]
+_CHART_KINDS = {
+    "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
+    "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+    "line": XL_CHART_TYPE.LINE_MARKERS,
+}
 
+
+def chart_page(prs, title, categories, series, notes, page_no, total,
+               kicker=None, source="", unit="", kind="column"):
+    """原生图表 + 右侧注解。series=[(系列名, [数值], PALETTE键)]
+
+    kind：column（默认，竖柱）/ bar（横条，类目名长时用）/ line
+    （带标记点折线，时间序列趋势用）；未知 kind 报错且不建页。
     图表内部元素全部跟随当前主题（v1.14.0）：刻度标签/图例/轴标题/
     数据标签 = ink，轴线 = gray，主网格线 = line。浅色主题下与渲染器
     默认观感一致（深字 + 灰轴 + 浅网格），暗色主题下不再黑字压深底。
+
+    bar 类目顺序（v1.21.0 实测，pitfalls §6.6）：渲染器默认把第一个
+    类目画在最底部（与传入顺序上下颠倒）；category_axis.reverse_order
+    把首类目拉回顶部，但数值轴标签随之跑到顶部，须再把 valAx 的
+    c:crosses 设为 max 才回到图表下方。两处都改，顺序才与传入一致。
+    line 数据标签只能 ABOVE（OUTSIDE_END 对折线非法），线宽 2.75pt、
+    标记点圆点 7pt 填充系列色+bg 描边；多系列数值贴近时标签仍可能
+    相撞，目检时留意（pitfalls §6.6）。
     """
+    if kind not in _CHART_KINDS:
+        raise ValueError(
+            f"kind 须为 column/bar/line 之一，收到 {kind!r}")
     s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
@@ -615,8 +636,13 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     for name, vals, _c in series:
         cd.add_series(name, vals)
     gx, gy, gw, gh = MARGIN, BODY_TOP + 0.2, 7.6, 4.85
-    chart = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED,
+    chart = s.shapes.add_chart(_CHART_KINDS[kind],
                                Inches(gx), Inches(gy), Inches(gw), Inches(gh), cd).chart
+    if kind == "bar":
+        chart.category_axis.reverse_order = True
+        crosses = chart.value_axis._element.find(qn("c:crosses"))
+        if crosses is not None:
+            crosses.set("val", "max")
     chart.has_title = False  # 否则会把系列名当图表标题，与页标题重复
     chart.has_legend = len(series) > 1
     if chart.has_legend:
@@ -641,8 +667,21 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     gridline.width = Pt(0.75)
     for idx, (_n, _v, ckey) in enumerate(series):
         ser = chart.series[idx]
-        ser.format.fill.solid()
-        ser.format.fill.fore_color.rgb = PALETTE[ckey]
+        if kind == "line":
+            # 折线系列色走线条+标记点填充，不走 ser.format.fill
+            # （那是柱/条的面填充，折线设了也不画）
+            ser.format.line.color.rgb = PALETTE[ckey]
+            ser.format.line.width = Pt(2.75)
+            ser.marker.style = XL_MARKER_STYLE.CIRCLE
+            ser.marker.size = 7
+            ser.marker.format.fill.solid()
+            ser.marker.format.fill.fore_color.rgb = PALETTE[ckey]
+            ser.marker.format.line.color.rgb = PALETTE["bg"]
+            ser.marker.format.line.width = Pt(1.0)
+            ser.smooth = False
+        else:
+            ser.format.fill.solid()
+            ser.format.fill.fore_color.rgb = PALETTE[ckey]
         # 坑：has_data_labels 只建 dLbls 元素，showVal 默认为 0，不显式开就看不见标签
         ser.has_data_labels = True
         dl = ser.data_labels
@@ -650,7 +689,8 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
         dl.show_category_name = False
         dl.show_legend_key = False
         _chart_font(dl.font)
-        dl.position = XL_LABEL_POSITION.OUTSIDE_END
+        dl.position = (XL_LABEL_POSITION.ABOVE if kind == "line"
+                       else XL_LABEL_POSITION.OUTSIDE_END)
     nx = MARGIN + 8.0
     add_text(s, nx, BODY_TOP + 0.35, CONTENT_W - 8.0, 0.5,
              [("怎么看", dict(size=FS_BODY, color="primary", bold=True))])
