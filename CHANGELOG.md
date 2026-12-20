@@ -1,5 +1,46 @@
 # Changelog
 
+## v1.22.0 — 2026-12-20
+
+`check_pptx` picture quality checks (BACKLOG item 1): pitfalls §8's
+150 DPI / no-stretch rules now have machine enforcement — previously
+the checker only verified that picture blobs decode.
+
+- Effective DPI = crop-adjusted pixels ÷ display inches (smaller of
+  the horizontal/vertical values); below 100 → WARN with the measured
+  DPI, effective pixel size, display size, and page number. Display
+  aspect vs crop-adjusted source aspect deviating by more than 2% →
+  WARN (suspected non-uniform stretch). WARN only, never FAIL:
+  blur/distortion is a quality judgment, not file corruption.
+- Crop counts toward effective pixels (`srcRect` region is what
+  renders): judging stretch by the whole-image aspect would flag
+  every normal `add_image_cover` crop, and judging DPI by whole-image
+  pixels would miss heavily cropped pictures that fall below the
+  floor. Both traps have unit cases.
+- Threshold relationship written down in pitfalls §8 and design-spec
+  so the two numbers don't fight: **150 DPI is the production
+  recommendation** (source images at that size), **100 DPI is the
+  alarm threshold** (visibly blurry below it); 100–150 is
+  "adequate but not generous" and does not warn, so existing decks
+  don't turn yellow overnight. Exactly 100 DPI does not warn.
+
+Verified: synthetic 3-slide deck (circle+grid test pattern) — p1
+200×150 px at 4×3 in warns `有效 DPI 50` only, p2 1600×1200 at 6×3 in
+warns aspect deviation 50.0% only, p3 `add_image_cover` 2400×800
+panorama into the full-slide frame (≈107 effective DPI, cropped
+aspect matching the frame) warns neither; deck still PASSes (WARN
+does not block). LibreOffice render inspection agrees with the
+verdicts: p1 circle round but soft, p2 circle stretched to an
+ellipse, p3 circle stays round under cover-crop. Both example decks
+regression PASS with zero new WARNs; pytest 75 → 78 (unit thresholds
+incl. 100–150 no-warn band and heavy-crop DPI, end-to-end three
+cases, example no-new-WARN regression). No layout code changed, so
+no example deck was regenerated.
+Residual: grouped pictures are not quality-checked (the integrity
+check has always been top-level only; group scaling would need
+child-coordinate handling) — noted here rather than silently
+half-covered.
+
 ## v1.21.0 — 2026-12-19
 
 `chart_page` chart kinds (BACKLOG item 1): `kind="column"` (default,

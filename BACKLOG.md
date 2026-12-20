@@ -7,18 +7,6 @@
 
 ## 待办（按优先级排序）
 
-- [ ] check_pptx 图片有效 DPI 与非等比拉伸检查：pitfalls §8 定了
-  「显示尺寸 ×150 DPI、不许同时给 width+height 拉变形」，但检查器
-  现只验图片 blob 可解码（v1.2.0），规则无机器执行。给 check_picture
-  加：按 crop 后的有效像素 ÷ 显示英寸算有效 DPI，<100 WARN（报
-  实测 DPI 与页码）；显示宽高比与 crop 后源图宽高比偏差 >2% WARN
-  （疑似拉伸）。只 WARN 不 FAIL（模糊/变形是质量判断不是文件损坏）。
-  验收：①合成三例——低清大图命中 DPI WARN、拉伸图命中比例 WARN、
-  add_image_cover 正常裁切图零命中（crop 必须计入有效像素，不许
-  误报）；②两示例 deck 回归零新增 WARN；③pytest 正反用例全过；
-  ④阈值（100 DPI / 2%）与 pitfalls §8 的 150 DPI 建议关系写清
-  （建议值 vs 报警值），不许两处口径打架。
-
 - [ ] add_entrance 触发档扩展（with/after-previous）：pitfalls §14
   残余——现只验了 click 一档，with/after-previous 未做。本轮只加
   触发档、不加新 preset：`trigger="with_previous"` /
@@ -61,6 +49,13 @@
   ⑤pitfalls 新增一节记内部跳转的 XML 结构与验证边界。
 
 ## 已完成
+
+- v1.22.0 check_pptx 图片有效 DPI 与非等比拉伸检查（crop 后有效像素
+  ÷ 显示英寸 <100 DPI WARN 报实测值与页码、显示比 vs crop 后源图比
+  偏差 >2% WARN，只 WARN 不 FAIL；150 DPI 为制作建议值、100 为报警值，
+  100–150 不报警，口径入 pitfalls §8/design-spec；合成三例低清 50 DPI
+  命中、拉伸偏差 50% 命中、add_image_cover 全景裁切零命中，LibreOffice
+  目检圆/椭圆/正圆与判定一致，两示例零新增 WARN，pytest 75→78）
 
 - v1.21.0 chart_page 图表类型扩展（kind=column 默认/bar 横条/line 折线，
   未知 kind 报错不建页；bar 类目顺序靠 reverse_order + valAx crosses=max

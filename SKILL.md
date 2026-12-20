@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.21.0
+version: 1.22.0
 license: MIT
 ---
 
@@ -112,7 +112,9 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    ≥40 字且最大字号 <18pt WARN）、调色板外颜色（实色 RGB 不在该 deck
    主题色板内 WARN；主题判定顺序 `--theme` 参数 > core properties 标记 >
    default，未知主题跳过配色检查并 WARN）、图片完整性（blob 损坏/占位符
-   未填充 FAIL）、转场结构（有 `p:transition` 时验位置序、子元素合法性与
+   未填充 FAIL）、图片质量（v1.22.0：crop 后有效像素 ÷ 显示英寸 <100 DPI
+   WARN、显示宽高比与 crop 后源图比偏差 >2% WARN 疑似拉伸；150 DPI 是
+   备图建议值、100 是报警值，见 pitfalls §8）、转场结构（有 `p:transition` 时验位置序、子元素合法性与
    spd/dur/dir 枚举，非法 FAIL；无转场不报错）、动画 timing 结构
    （有 `p:timing` 时验位置序、cTn id 唯一、spTgt 指向本页形状、
    preset/dur/nodeType 枚举，非法 FAIL；无动画不报错，见 pitfalls §14）、
@@ -171,4 +173,4 @@ cd ~/workspace/custom-skills/ppt-craft
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫、图表 kind bar/line 顺序与样式、图片有效 DPI/拉伸三例与阈值）

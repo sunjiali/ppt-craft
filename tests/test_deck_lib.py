@@ -1091,3 +1091,71 @@ def test_chart_page_default_kind_is_column():
     ch = _chart_of(s)
     assert ch.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED
     assert ch.category_axis.reverse_order is False
+
+
+# ---------- 图片有效 DPI / 拉伸检查（v1.22.0） ----------
+
+def test_picture_quality_unit_thresholds_and_crop():
+    """阈值口径：<100 DPI 报警、100–150（低于制作建议）不报警；
+    crop 必须计入有效像素——重裁后有效 DPI 跌破 100 要报，
+    按整图像素算（167 DPI）会漏报。"""
+    chk = _load_checker()
+    q = chk.picture_quality_issues
+    # 200×150 显示 4×3in = 50 DPI，比例一致 → 只报 DPI
+    issues = q(200, 150, 0, 0, 0, 0, 4, 3)
+    assert len(issues) == 1 and "有效 DPI 50" in issues[0]
+    # 480×360 显示 4×3in = 120 DPI：低于 150 建议、≥100 报警值 → 不报
+    assert q(480, 360, 0, 0, 0, 0, 4, 3) == []
+    # 恰好 100 DPI 不报（<100 才报）
+    assert q(400, 300, 0, 0, 0, 0, 4, 3) == []
+    # 四边各裁 25%：有效 1000×750 显示 12×9in = 83 DPI → 报（整图口径 167 会漏）
+    issues = q(2000, 1500, 0.25, 0.25, 0.25, 0.25, 12, 9)
+    assert len(issues) == 1 and "有效 DPI 83" in issues[0]
+    # 拉伸：1600×1200（4:3）显示 6×3in（2:1），DPI 足够 → 只报拉伸
+    issues = q(1600, 1200, 0, 0, 0, 0, 6, 3)
+    assert len(issues) == 1 and "拉伸" in issues[0] and "50.0%" in issues[0]
+    # 偏差 1% 内不报（2% 容差吸收取整）
+    assert q(1600, 1200, 0, 0, 0, 0, 4.04, 3) == []
+
+
+def test_checker_picture_quality_end_to_end(tmp_path):
+    """合成三例：低清大图命中 DPI WARN、拉伸图命中比例 WARN、
+    add_image_cover 正常裁切零命中（crop 计入，不许误报）；WARN 不阻断 PASS。"""
+    from pptx.util import Inches as _In
+    # p1 低清：200×150 显示 4×3in = 50 DPI，比例一致
+    # p2 拉伸：1600×1200 显示 6×3in，比例偏差 50%
+    # p3 cover：2400×800 全景裁进全幅框，有效 DPI≈107、裁后比例与框一致
+    prs = dl.new_deck()
+    s1 = dl.blank(prs)
+    s1.shapes.add_picture(_make_img(tmp_path, "low.png", 200, 150),
+                          _In(0.67), _In(0.5), _In(4), _In(3))
+    dl.add_notes(s1, "低清例。\n时长提示：验证页。")
+    s2 = dl.blank(prs)
+    s2.shapes.add_picture(_make_img(tmp_path, "stretch.png", 1600, 1200),
+                          _In(0.67), _In(0.5), _In(6), _In(3))
+    dl.add_notes(s2, "拉伸例。\n时长提示：验证页。")
+    s3 = dl.blank(prs)
+    dl.add_image_cover(s3, _make_img(tmp_path, "pano.png", 2400, 800),
+                       0, 0, dl.SLIDE_W, dl.SLIDE_H)
+    dl.add_notes(s3, "cover 例。\n时长提示：验证页。")
+    p = str(tmp_path / "pic-quality.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout          # 只 WARN 不 FAIL
+    assert "结果: PASS" in r.stdout
+    assert "p1: 图片有效 DPI 50" in r.stdout
+    assert "p1: 图片疑似非等比拉伸" not in r.stdout
+    assert "p2: 图片疑似非等比拉伸" in r.stdout
+    assert "p2: 图片有效 DPI" not in r.stdout
+    assert "p3: 图片有效 DPI" not in r.stdout
+    assert "p3: 图片疑似非等比拉伸" not in r.stdout
+
+
+def test_checker_examples_no_new_picture_warns():
+    """两示例 deck 回归：零新增图片质量 WARN（基线零 WARN）。"""
+    ex_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "..", "examples")
+    for name in ("server-hardware-intro.pptx", "ai-tools-selection.pptx"):
+        r = _run_checker(os.path.join(ex_dir, name))
+        assert r.returncode == 0, r.stdout
+        assert "WARN" not in r.stdout, (name, r.stdout)

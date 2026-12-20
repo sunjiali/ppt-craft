@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ppt-craft 结构校验：页数 / 16:9 尺寸 / 占位符残留 / 形状越界 / 文本估算溢出 / 东亚字体缺失 /
-字号下限 / 调色板外颜色 / 图片缺失破图 / 转场结构（v1.6.0）/
+字号下限 / 调色板外颜色 / 图片缺失破图 / 图片有效 DPI 与拉伸（v1.22.0：<100 DPI /
+宽高比偏差 >2% WARN，crop 计入有效像素）/ 转场结构（v1.6.0）/
 动画 timing 结构（v1.19.0：有 p:timing 时验位置序、cTn id 唯一、spTgt 指向、
 preset/dur/nodeType 枚举，非法 FAIL）/ 备注覆盖（v1.7.0）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
@@ -19,6 +20,10 @@ preset/dur/nodeType 枚举，非法 FAIL）/ 备注覆盖（v1.7.0）/
 主题判定顺序：--theme 参数 > deck core properties 里的 ppt-craft-theme:<名>
 标记（deck_lib.new_deck 写入）> default。未知主题跳过配色检查并给一条 WARN。
 图片规则：图片形状的 blob 为空或 Pillow 解码失败 → FAIL；图片占位符未填充 → FAIL。
+图片质量（v1.22.0）：按 crop 后的有效像素 ÷ 显示英寸算有效 DPI，<100 WARN；
+显示宽高比与 crop 后源图宽高比偏差 >2% WARN（疑似非等比拉伸）。只 WARN 不 FAIL：
+模糊/变形是质量判断不是文件损坏。100 DPI 是报警值，pitfalls §8 的 150 DPI
+是制作建议值——低于建议但 ≥100 不报警，避免把「够用但不富余」刷成黄。
 溢出为启发式估算（按字宽≈字号、CJK 全宽计），抓明显塞爆，最终以渲染目检为准。
 """
 import sys, math, io
@@ -170,8 +175,45 @@ def collect_colors(shape, page, warns, seen, palette_hex):
                 pass
 
 
-def check_picture(shape, page, fails):
-    """图片形状：blob 空/解码失败 → FAIL；图片占位符未填充 → FAIL。"""
+PICTURE_MIN_DPI = 100        # 有效 DPI 报警值（制作建议 150，见 pitfalls §8）
+PICTURE_ASPECT_TOL = 0.02    # 显示比 vs crop 后源图比偏差 >2% 视为疑似拉伸
+
+
+def picture_quality_issues(px_w, px_h, crop_l, crop_r, crop_t, crop_b,
+                           disp_w_in, disp_h_in):
+    """图片有效 DPI / 非等比拉伸判定（v1.22.0）：返回 WARN 文本列表（不带页码）。
+
+    有效像素 = 源图像素 × (1 - 对边 crop 之和)：add_image_cover 把图裁进框时
+    显示的只是 srcRect 区域，按整图像素算 DPI 会高估、按整图宽高比算拉伸会
+    把正常裁切误报成变形——crop 必须计入，这是本函数的核心口径。
+    有效 DPI 取横/纵两向较小者（糊的那一向决定观感）。显示尺寸或有效像素
+    非正（极端 crop）时返回空，不猜。
+    """
+    eff_w = px_w * (1 - crop_l - crop_r)
+    eff_h = px_h * (1 - crop_t - crop_b)
+    if eff_w <= 0 or eff_h <= 0 or disp_w_in <= 0 or disp_h_in <= 0:
+        return []
+    issues = []
+    dpi = min(eff_w / disp_w_in, eff_h / disp_h_in)
+    if dpi < PICTURE_MIN_DPI:
+        issues.append(
+            f"图片有效 DPI {dpi:.0f} < {PICTURE_MIN_DPI}（crop 后有效像素 "
+            f"{eff_w:.0f}×{eff_h:.0f} 显示于 {disp_w_in:.2f}×{disp_h_in:.2f}in，"
+            "投影会糊——换高清图或缩小显示，制作建议 ≥150 DPI，见 pitfalls §8）")
+    disp_ratio = disp_w_in / disp_h_in
+    src_ratio = eff_w / eff_h
+    dev = abs(disp_ratio / src_ratio - 1)
+    if dev > PICTURE_ASPECT_TOL:
+        issues.append(
+            f"图片疑似非等比拉伸：显示宽高比 {disp_ratio:.3f} 与 crop 后源图比 "
+            f"{src_ratio:.3f} 偏差 {dev * 100:.1f}% > {PICTURE_ASPECT_TOL * 100:.0f}%"
+            "（只给一个维度等比缩放、需要填框走 add_image_cover 裁切）")
+    return issues
+
+
+def check_picture(shape, page, fails, warns=None):
+    """图片形状：blob 空/解码失败 → FAIL；图片占位符未填充 → FAIL；
+    有效 DPI <100 / 宽高比偏差 >2% → WARN（v1.22.0，warns 为空时不查质量）。"""
     if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
         try:
             blob = shape.image.blob
@@ -184,8 +226,17 @@ def check_picture(shape, page, fails):
         try:
             from PIL import Image
             Image.open(io.BytesIO(blob)).verify()
+            px_w, px_h = Image.open(io.BytesIO(blob)).size
         except Exception as e:
             fails.append(f"p{page}: 图片已损坏，解码失败（id {shape.shape_id}）: {e}")
+            return
+        if warns is not None and shape.width and shape.height:
+            for issue in picture_quality_issues(
+                    px_w, px_h,
+                    shape.crop_left or 0, shape.crop_right or 0,
+                    shape.crop_top or 0, shape.crop_bottom or 0,
+                    shape.width / 914400, shape.height / 914400):
+                warns.append(f"p{page}: {issue}（id {shape.shape_id}）")
     elif shape.shape_type == MSO_SHAPE_TYPE.PLACEHOLDER:
         ph = shape._element.find(qn("p:nvPr"))
         ph_el = shape._element.find(f".//{qn('p:ph')}")
@@ -628,7 +679,7 @@ def main():
                 pass
             if palette_hex is not None:
                 collect_colors(shape, i, warns, color_seen, palette_hex)
-            check_picture(shape, i, fails)
+            check_picture(shape, i, fails, warns)
             if getattr(shape, "has_table", False) and shape.has_table:
                 for row in shape.table.rows:
                     for cell in row.cells:
