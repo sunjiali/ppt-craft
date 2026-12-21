@@ -1029,6 +1029,91 @@ def test_add_entrance_position_with_transition():
     assert tags.index("transition") < tags.index("timing")
 
 
+def _triggers_deck():
+    prs = dl.new_deck()
+    s = dl.bullets(prs, "一次点击带出三框，同现与接续各一框",
+                   [("触发档", "click / with / after")],
+                   page_no=1, total=1, kicker="ENTRANCE TRIGGERS")
+    boxes = [dl.add_text(s, 0.67, y, 8.6, 0.55,
+                         [(t, dict(size=20, bold=True, color=c))])
+             for y, t, c in [(4.6, "▶ 点击淡入（click）", "accent"),
+                             (5.3, "▶ 与上一框同时（with_previous）",
+                              "secondary"),
+                             (6.0, "▶ 上一框后自动接续（after_previous）",
+                              "accent")]]
+    dl.add_notes(s, "触发档验证页：点一次，三框按 click/with/after 出现。")
+    return prs, s, boxes
+
+
+def test_add_entrance_with_after_triggers(tmp_path):
+    """click+with+after：一个点击步、with 同组、after 新组、id 续排。"""
+    prs, s, boxes = _triggers_deck()
+    dl.add_entrance(s, boxes[0])
+    dl.add_entrance(s, boxes[1], trigger="with_previous")
+    t = dl.add_entrance(s, boxes[2], trigger="after_previous",
+                        duration_ms=450)
+    ids = [int(c.get("id")) for c in t.iter(qn("p:cTn"))]
+    assert ids == list(range(1, 15))  # 骨架 2 + click 5 + with 3 + after 4
+    presets = [c for c in t.iter(qn("p:cTn")) if c.get("presetClass")]
+    assert [c.get("nodeType") for c in presets] == [
+        "clickEffect", "withEffect", "afterEffect"]
+    assert all(c.get("presetID") == "10" for c in presets)
+    clicks = [c for c in t.iter(qn("p:cond")) if c.get("evt") == "onClick"]
+    assert len(clicks) == 1  # 三档同属一个点击步，只点一次
+    # with 与 click 同并行组（同一 childTnLst），after 在同点击步的另一组
+    def group_of(preset):
+        return preset.getparent().getparent()
+    assert group_of(presets[0]) is group_of(presets[1])
+    assert group_of(presets[2]) is not group_of(presets[0])
+    step_of = lambda g: g.getparent().getparent().getparent()  # noqa: E731
+    assert step_of(group_of(presets[2])) is step_of(group_of(presets[0]))
+    spids = [e.get("spid") for e in t.iter(qn("p:spTgt"))]
+    assert spids == [str(b.shape_id) for b in boxes for _ in range(2)]
+    p = str(tmp_path / "triggers.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout
+    assert "动画: 3 个 preset 效果" in r.stdout
+    assert "WARN" not in r.stdout
+    assert "结果: PASS" in r.stdout
+
+
+def test_add_entrance_with_after_require_previous():
+    """无前置效果时 with/after 报错且不留半棵树；click 后即可挂。"""
+    prs, s, boxes = _triggers_deck()
+    for trigger in ("with_previous", "after_previous"):
+        with pytest.raises(ValueError, match="前置"):
+            dl.add_entrance(s, boxes[0], trigger=trigger)
+    assert s._element.find(qn("p:timing")) is None
+    dl.add_entrance(s, boxes[0])
+    dl.add_entrance(s, boxes[1], trigger="after_previous")
+    # after 之后再 with：挂进 after 的组（与接续效果同时），不报错
+    t = dl.add_entrance(s, boxes[2], trigger="with_previous")
+    presets = [c for c in t.iter(qn("p:cTn")) if c.get("presetClass")]
+    assert [c.get("nodeType") for c in presets] == [
+        "clickEffect", "afterEffect", "withEffect"]
+    group_of = lambda preset: preset.getparent().getparent()  # noqa: E731
+    assert group_of(presets[1]) is group_of(presets[2])
+
+
+def test_check_timing_illegal_trigger_combos(tmp_path):
+    """检查器非法组合反例：with 打头悬空、步内第二个 clickEffect 均 FAIL。"""
+    for mutate, needle in (
+            (lambda ps: ps[0].set("nodeType", "withEffect"), "悬空"),
+            (lambda ps: ps[1].set("nodeType", "clickEffect"),
+             "第二个 clickEffect")):
+        prs, s, boxes = _triggers_deck()
+        dl.add_entrance(s, boxes[0])
+        dl.add_entrance(s, boxes[1], trigger="with_previous")
+        t = s._element.find(qn("p:timing"))
+        mutate([c for c in t.iter(qn("p:cTn")) if c.get("presetClass")])
+        p = str(tmp_path / "bad.pptx")
+        prs.save(p)
+        r = _run_checker(p)
+        assert r.returncode == 1, r.stdout
+        assert needle in r.stdout
+
+
 # ---------- chart_page 图表类型扩展（v1.21.0） ----------
 
 def test_chart_page_bar_category_order_and_theme():

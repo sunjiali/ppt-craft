@@ -3,7 +3,7 @@
 字号下限 / 调色板外颜色 / 图片缺失破图 / 图片有效 DPI 与拉伸（v1.22.0：<100 DPI /
 宽高比偏差 >2% WARN，crop 计入有效像素）/ 转场结构（v1.6.0）/
 动画 timing 结构（v1.19.0：有 p:timing 时验位置序、cTn id 唯一、spTgt 指向、
-preset/dur/nodeType 枚举，非法 FAIL）/ 备注覆盖（v1.7.0）/
+preset/dur/nodeType 枚举与触发档组合，非法 FAIL）/ 备注覆盖（v1.7.0）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
 页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
@@ -345,6 +345,33 @@ def check_timing(slide, page, fails):
         trans = eff.get("transition")
         if trans is not None and trans not in ("in", "out"):
             fails.append(f"p{page}: animEffect transition={trans!r} 不合法")
+    # 触发档组合（v1.23.0）：mainSeq 每个点击步内首个 preset 须是
+    # clickEffect——with/after 打头是悬空档（无前置效果可挂）；步内其后
+    # 不许再出现 clickEffect（点击触发须新开点击步）。preset 的
+    # nodeType 只许三档（缺省不判，外来 deck 可能不写）。
+    for ctn in timing.iter(qn("p:cTn")):
+        if ctn.get("nodeType") != "mainSeq":
+            continue
+        seq_children = ctn.find(qn("p:childTnLst"))
+        if seq_children is None:
+            continue
+        for step in seq_children:
+            if step.tag != qn("p:par"):
+                continue
+            presets = [c for c in step.iter(qn("p:cTn"))
+                       if c.get("presetClass")]
+            for i, preset in enumerate(presets):
+                nt = preset.get("nodeType")
+                if nt is not None and nt not in (
+                        "clickEffect", "withEffect", "afterEffect"):
+                    fails.append(f"p{page}: preset nodeType={nt!r} 不是"
+                                 " click/with/afterEffect 三档之一")
+                elif i == 0 and nt in ("withEffect", "afterEffect"):
+                    fails.append(f"p{page}: 点击步首个效果 nodeType={nt} "
+                                 "悬空（with/after 须有前置效果）")
+                elif i > 0 and nt == "clickEffect":
+                    fails.append(f"p{page}: 同一点击步内出现第二个 "
+                                 "clickEffect（点击触发须新开点击步）")
     return effects
 
 

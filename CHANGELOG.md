@@ -1,5 +1,46 @@
 # Changelog
 
+## v1.23.0 — 2026-12-21
+
+`add_entrance` trigger modes (BACKLOG item 1): `trigger="click"`
+(default, unchanged) / `"with_previous"` / `"after_previous"` —
+pitfalls §14's remaining trigger gap. No new preset; fade only.
+
+- Tree shape (ECMA-376): a click step's `childTnLst` holds one or
+  more parallel groups (`par` → `cTn fill="hold"`, `stCond delay=0`);
+  groups run in sequence, effects inside a group run together.
+  `with_previous` appends its preset (`nodeType="withEffect"`) into
+  the previous effect's group; `after_previous` opens a new group in
+  the same click step (`nodeType="afterEffect"`), so one click can
+  stage click → with → after without further clicks. A `with` after
+  an `after` joins the after group. `with`/`after` with no preceding
+  effect on the slide raise `ValueError` — no dangling trigger is
+  ever generated, and the existing tree is left untouched.
+- The preset subtree (set-visible + animEffect) is now shared by all
+  three triggers, differing only in `nodeType`; click-mode output is
+  byte-identical to v1.20.0 (verified against a pre-change baseline
+  hash of the double-click slide XML).
+- `check_pptx` timing check gains trigger-combination rules: a
+  click step whose first preset is `withEffect`/`afterEffect`
+  (dangling), a second `clickEffect` inside one click step, or a
+  preset `nodeType` outside the three trigger values → FAIL, with
+  counterexample tests. Missing `nodeType` is not judged (foreign
+  decks may omit it).
+
+Verified: three-shape click+with+after deck — `check_pptx` PASS,
+zero WARN, 3 preset effects, cTn ids 1–14 sequential, one `onClick`
+cond; LibreOffice round-trip to PPTX keeps all three effects
+(nodeType click/with/after, presetID=10, filter=fade, durations
+700/700/450, spids remapped in sync) and the round-tripped file
+also passes the checker; LO render inspection clean (final state,
+no truncation/overlap). Normalization as before (§14): LO drops
+`evt="onClick"` keeping `delay="indefinite"`, and drops `delay` on
+the seq prev/next conds keeping `evt`. Both example decks
+regression PASS with zero new WARNs; pytest 78 → 81.
+Residual: PowerPoint playback still unverified (no PowerPoint on
+this machine) — ECMA-376 structure + LO round-trip remains the
+strongest available evidence, stated in SKILL.md/pitfalls §14.
+
 ## v1.22.0 — 2026-12-20
 
 `check_pptx` picture quality checks (BACKLOG item 1): pitfalls §8's

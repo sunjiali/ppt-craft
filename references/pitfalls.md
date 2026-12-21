@@ -157,13 +157,29 @@
   `evt="onClick"` 归一化掉、只留 `delay="indefinite"`，mainSeq 里
   indefinite 本身即等待点击，属 LO 回写口径）；旧示例 slide XML
   逐字节不变（opt-in）。
+- v1.23.0 触发档补齐：`trigger="with_previous"`（nodeType=withEffect，
+  挂进上一效果所在的并行组、与之同时）/ `"after_previous"`
+  （nodeType=afterEffect，同一点击步内新开一个并行组、上一组结束后
+  接续，不用再点）。树形：点击步 par 的 childTnLst 下并列多个并行组
+  par（fill=hold、stCond delay=0），组间按序、组内同时；with 追加进
+  末组，after 新开一组——after 之后再 with 挂进 after 的组。页上无
+  前置效果时 with/after 直接报错，不生成悬空档。click 档输出与
+  v1.20.0 逐字节一致（效果子树三档共用、只差 nodeType）。
+  实测：三形状 click+with+after 验证 deck check_pptx PASS 零 WARN
+  （动画计数=3、cTn id 1–14 续排）；**LibreOffice 往返转 PPTX 后
+  三效果全保留**（nodeType click/with/after、presetID=10、
+  filter=fade、时长 700/700/450，spid 随重编号同步），归一化同前：
+  点击 cond 的 `evt="onClick"` 被 LO 去掉、只留 `delay="indefinite"`，
+  seq 的 prev/next cond 去掉 delay 只留 evt。检查器新增触发档组合
+  检查：点击步首个效果是 with/after（悬空）、步内第二个
+  clickEffect、preset nodeType 非三档均 FAIL（反例在 pytest），
+  LO 往返件同样 PASS。
 - 验证边界（诚实说明）：**PowerPoint 实机放映未验**（本机无
   PowerPoint），与转场 §11 同级——结构对照 ECMA-376 + LO 往返保留
   是目前能到的最强证据。只验了 fade 一个 preset；其余 preset
   （fly/wipe/zoom…）的 presetID/filter 对照表未逐个实测，不许凭表
-  批量上，API 对未知 kind 直接报错。段落级 build（`p:bldLst`）、
-  with/after-previous 触发仍未做——后续一次只加一档、每档过检查器
-  正反用例。
+  批量上，API 对未知 kind 直接报错。段落级 build（`p:bldLst`）
+  仍未做——后续一次只加一档、每档过检查器正反用例。
 
 ## 来源
 

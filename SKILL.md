@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.22.0
+version: 1.23.0
 license: MIT
 ---
 
@@ -84,10 +84,13 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
   python-pptx 无此 API，组件直接写 slide XML 的 `p:transition` 元素——位置插错
   PowerPoint 会判文件损坏（见 pitfalls 第 11 条）。转场只在放映时可见，
   PDF/图片导出看不到，交付演讲型 deck 时再加，阅读型 deck 一般不加。
-- 进入动画（可选，v1.20.0）：`add_entrance(slide, shape, kind="fade",
-  duration_ms=700, trigger="click")` 给单个形状加点击淡入——目前只支持
-  已实测的 fade 一档，其余 kind/trigger 直接报错（不凭 preset 表猜）。
-  同页多次调用合并进同一棵 timing 树（每次点击一个效果、cTn id 续排），
+- 进入动画（可选，v1.20.0，触发档 v1.23.0）：`add_entrance(slide, shape,
+  kind="fade", duration_ms=700, trigger="click")` 给单个形状加淡入——
+  kind 只支持已实测的 fade 一档，未知 kind 直接报错（不凭 preset 表猜）；
+  trigger 三档：`click` 点击触发（默认）/ `with_previous` 与上一效果
+  同时 / `after_previous` 上一效果后自动接续（后两档须本页已有前置
+  效果，否则报错不生成悬空档）。同页多次调用合并进同一棵 timing 树
+  （cTn id 续排），
   已有 timing 的页只追加不覆盖重建；不调用的页 slide XML 与旧版逐字节
   一致。动画只在放映期可见、静态导出以最终态呈现，**PowerPoint 实机
   放映未验**（本机无 PowerPoint，证据止于结构校验 + LibreOffice 往返
@@ -117,7 +120,8 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    备图建议值、100 是报警值，见 pitfalls §8）、转场结构（有 `p:transition` 时验位置序、子元素合法性与
    spd/dur/dir 枚举，非法 FAIL；无转场不报错）、动画 timing 结构
    （有 `p:timing` 时验位置序、cTn id 唯一、spTgt 指向本页形状、
-   preset/dur/nodeType 枚举，非法 FAIL；无动画不报错，见 pitfalls §14）、
+   preset/dur/nodeType 枚举与触发档组合（with/after 悬空、步内第二个
+   clickEffect FAIL，v1.23.0），非法 FAIL；无动画不报错，见 pitfalls §14）、
    备注覆盖（统计有备注页数，
    未全覆盖 WARN 不 FAIL，覆盖率单独打印）、标题行数（内容页标题估算
    >2 行 WARN——action title 上限两行，见 design-spec 可检查化口径）、
@@ -173,4 +177,4 @@ cd ~/workspace/custom-skills/ppt-craft
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫、图表 kind bar/line 顺序与样式、图片有效 DPI/拉伸三例与阈值）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫、with/after 触发档与非法组合反例、图表 kind bar/line 顺序与样式、图片有效 DPI/拉伸三例与阈值）

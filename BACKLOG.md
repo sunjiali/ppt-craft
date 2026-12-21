@@ -7,20 +7,6 @@
 
 ## 待办（按优先级排序）
 
-- [ ] add_entrance 触发档扩展（with/after-previous）：pitfalls §14
-  残余——现只验了 click 一档，with/after-previous 未做。本轮只加
-  触发档、不加新 preset：`trigger="with_previous"` /
-  `"after_previous"`（nodeType 与 delay 结构对照 ECMA-376 手写，
-  与上一效果同属一个点击 par 或紧随其后，具体树形以实测为准；
-  页上无前置效果时报错，不许生成悬空的 with/after）。
-  验收：①click 默认档输出与 v1.20.0 逐字节一致；②三形状
-  click+with+after 验证 deck check_pptx PASS 零 WARN（检查器
-  nodeType 枚举须覆盖新档，非法组合 FAIL 有反例）；③LibreOffice
-  往返转 PPTX 后三效果 preset/filter/nodeType 保留（LO 归一化
-  差异如实记录，同 §14 的 evt 归一化口径）；④pytest 全过、旧
-  示例回归 PASS；⑤pitfalls §14 更新触发档结论，PowerPoint
-  放映未验边界不许丢。
-
 - [ ] 图片/图表 alt text（无障碍）：design-research §5 已把无障碍
   列为设计项，但 deck_lib 图片版式（image_full/image_side/
   gallery4/add_image_cover）与 chart_page 都不写替代文本，读屏
@@ -49,6 +35,14 @@
   ⑤pitfalls 新增一节记内部跳转的 XML 结构与验证边界。
 
 ## 已完成
+
+- v1.23.0 add_entrance 触发档扩展（with_previous 挂进上一效果并行组、
+  after_previous 同点击步新开并行组接续；无前置效果报错不生成悬空档；
+  click 档输出与 v1.20.0 逐字节一致，三形状 click+with+after 验证
+  deck check_pptx PASS 零 WARN，检查器新增触发档组合检查——with/after
+  悬空、步内第二个 clickEffect FAIL 有反例；LibreOffice 往返三效果
+  preset/filter/nodeType/时长全保留、evt 归一化同 §14，渲染目检干净，
+  pytest 78→81，PowerPoint 放映未验边界保留）
 
 - v1.22.0 check_pptx 图片有效 DPI 与非等比拉伸检查（crop 后有效像素
   ÷ 显示英寸 <100 DPI WARN 报实测值与页码、显示比 vs crop 后源图比

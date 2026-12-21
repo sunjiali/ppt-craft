@@ -1196,12 +1196,21 @@ def apply_transitions(prs, kind="fade", duration_ms=1200):
         set_transition(slide, kind, duration_ms)
 
 
-# ---------- 进入动画（v1.20.0，v1.19.0 spike 收进主线） ----------
+# ---------- 进入动画（v1.20.0，v1.19.0 spike 收进主线；v1.23.0 触发档） ----------
 
 # kind -> (presetID, animEffect filter)。只收已实测的 fade 一档：其余 preset
 # 的 presetID/filter 对照未逐个验证，不许凭表批量上（pitfalls §14）。
 _ENTRANCE_PRESETS = {
     "fade": (10, "fade"),
+}
+
+# trigger -> preset cTn 的 nodeType（ECMA-376 ST_TLTimeNodeType）。
+# click=点击触发（新点击步）；with_previous=与上一效果同时；
+# after_previous=上一效果结束后自动接续（同点击步内新开一个并行组）。
+_ENTRANCE_TRIGGERS = {
+    "click": "clickEffect",
+    "with_previous": "withEffect",
+    "after_previous": "afterEffect",
 }
 
 
@@ -1256,29 +1265,92 @@ def _new_timing(sld, alloc_id):
     return timing, seq_children
 
 
+def _append_preset(group_children, alloc_id, shape, preset_id, filter_name,
+                   duration_ms, node_type):
+    """往一个并行组的 childTnLst 追加一个 preset 效果 par。
+
+    效果子树（set 置可见 + animEffect 淡入）与 v1.19.0 spike 逐节点一致，
+    三种触发档共用，只差 preset cTn 的 nodeType——click 档输出因此与
+    v1.20.0 逐字节一致。
+    """
+    preset = _timing_el(
+        _timing_el(group_children, "p:par"),
+        "p:cTn", id=alloc_id(), presetID=preset_id, presetClass="entr",
+        presetSubtype=0, fill="hold", grpId=0, nodeType=node_type)
+    _timing_cond(_timing_el(preset, "p:stCondLst"), 0)
+    preset_children = _timing_el(preset, "p:childTnLst")
+
+    set_el = _timing_el(preset_children, "p:set")
+    set_bhvr = _timing_el(set_el, "p:cBhvr")
+    set_ctn = _timing_el(set_bhvr, "p:cTn", id=alloc_id(), dur=1, fill="hold")
+    _timing_cond(_timing_el(set_ctn, "p:stCondLst"), 0)
+    _timing_el(_timing_el(set_bhvr, "p:tgtEl"), "p:spTgt", spid=shape.shape_id)
+    attr = _timing_el(_timing_el(set_bhvr, "p:attrNameLst"), "p:attrName")
+    attr.text = "style.visibility"
+    _timing_el(_timing_el(set_el, "p:to"), "p:strVal", val="visible")
+
+    eff = _timing_el(preset_children, "p:animEffect",
+                     transition="in", filter=filter_name)
+    eff_bhvr = _timing_el(eff, "p:cBhvr")
+    _timing_el(eff_bhvr, "p:cTn", id=alloc_id(), dur=duration_ms)
+    _timing_el(_timing_el(eff_bhvr, "p:tgtEl"), "p:spTgt", spid=shape.shape_id)
+
+
+def _last_click_step(seq_children):
+    """定位 mainSeq 最后一个点击步，返回 (click cTn 的 childTnLst, 末组
+    childTnLst)；结构不合预期（无点击步/无并行组/组内无 preset 效果）
+    返回 None——with/after 无前置效果可挂时调用方据此报错，不生成悬空档。
+    """
+    steps = [c for c in seq_children if c.tag == qn("p:par")]
+    if not steps:
+        return None
+    click_ctn = steps[-1].find(qn("p:cTn"))
+    if click_ctn is None:
+        return None
+    step_children = click_ctn.find(qn("p:childTnLst"))
+    if step_children is None:
+        return None
+    groups = [c for c in step_children if c.tag == qn("p:par")]
+    if not groups:
+        return None
+    if not any(c.get("presetClass") for c in steps[-1].iter(qn("p:cTn"))):
+        return None
+    group_ctn = groups[-1].find(qn("p:cTn"))
+    if group_ctn is None:
+        return None
+    group_children = group_ctn.find(qn("p:childTnLst"))
+    if group_children is None:
+        return None
+    return step_children, group_children
+
+
 def add_entrance(slide, shape, kind="fade", duration_ms=700, trigger="click"):
     """给 slide 上的 shape 加一个进入动画，返回该页的 p:timing 元素。
 
     python-pptx 没有动画 API，直接手写 p:timing 时间轴（结构与验证边界
-    见 pitfalls §14）。目前只支持已实测的一档：kind="fade"（presetID=10、
-    animEffect filter=fade）、trigger="click"（点击触发）；其余 kind/trigger
-    直接报错，不凭 preset 表猜。duration_ms 为淡入时长（正整数毫秒）。
+    见 pitfalls §14）。kind 只支持已实测的 "fade"（presetID=10、
+    animEffect filter=fade），其余 kind 直接报错，不凭 preset 表猜。
+    trigger 三档（v1.23.0）： "click" 点击触发（默认，新开一个点击步）；
+    "with_previous" 与上一效果同时开始（挂进上一效果所在的并行组）；
+    "after_previous" 上一效果结束后自动接续（同一点击步内新开并行组，
+    不用再点）。with/after 要求本页已有前置效果（先有一次 click 调用），
+    否则报错，不生成悬空的 with/after。duration_ms 为淡入时长（正整数毫秒）。
 
-    同页多次调用合并进同一棵 timing 树：每次调用往 mainSeq 追加一个点击
-    par（一次点击一个效果），cTn id 从已有最大值续排、页内唯一。页上已有
-    timing（本函数或外来工具写的）时只追加、绝不覆盖重建；已有树里没有
-    mainSeq 则报错停手，不动原树。shape 必须是本页顶层形状（spTgt 按
-    shape_id 指认，跨页形状会指向悬空）。opt-in：不调用的页没有任何
-    timing 元素，slide XML 与旧版逐字节一致。动画只在放映期存在，
+    同页多次调用合并进同一棵 timing 树，cTn id 从已有最大值续排、页内
+    唯一。页上已有 timing（本函数或外来工具写的）时只追加、绝不覆盖
+    重建；已有树里没有 mainSeq 则报错停手，不动原树。shape 必须是本页
+    顶层形状（spTgt 按 shape_id 指认，跨页形状会指向悬空）。opt-in：
+    不调用的页没有任何 timing 元素，slide XML 与旧版逐字节一致；
+    trigger="click" 的输出与 v1.20.0 逐字节一致。动画只在放映期存在，
     PowerPoint 实机放映未验（本机无 PowerPoint），交付演讲型 deck 前
     请在 PowerPoint 里放映确认。
     """
     if kind not in _ENTRANCE_PRESETS:
         raise ValueError(f"未知进入动画 {kind!r}，可选：{sorted(_ENTRANCE_PRESETS)}"
                          "（只收已实测档，见 pitfalls §14）")
-    if trigger != "click":
-        raise ValueError(f"未知触发方式 {trigger!r}，目前只支持 'click'"
-                         "（with/after-previous 未实测，见 pitfalls §14）")
+    if trigger not in _ENTRANCE_TRIGGERS:
+        raise ValueError(f"未知触发方式 {trigger!r}，可选："
+                         f"{sorted(_ENTRANCE_TRIGGERS)}（见 pitfalls §14）")
     if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) \
             or duration_ms <= 0:
         raise ValueError(f"duration_ms={duration_ms!r} 不是正整数毫秒")
@@ -1312,40 +1384,39 @@ def add_entrance(slide, shape, kind="fade", duration_ms=700, trigger="click"):
         nid, next_id = next_id, next_id + 1
         return nid
 
-    if timing is None:
-        timing, seq_children = _new_timing(sld, alloc_id)
-
-    # 一次点击 = 一个 par：onClick 条件 + hold par + preset par
-    # （set 先置可见 + animEffect 淡入），与 spike 的单效果子树逐节点一致。
-    click_ctn = _timing_el(_timing_el(seq_children, "p:par"), "p:cTn",
-                           id=alloc_id(), fill="hold")
-    _timing_cond(_timing_el(click_ctn, "p:stCondLst"),
-                 "indefinite", evt="onClick")
-    hold_ctn = _timing_el(
-        _timing_el(_timing_el(click_ctn, "p:childTnLst"), "p:par"),
-        "p:cTn", id=alloc_id(), fill="hold")
-    _timing_cond(_timing_el(hold_ctn, "p:stCondLst"), 0)
-    preset = _timing_el(
-        _timing_el(_timing_el(hold_ctn, "p:childTnLst"), "p:par"),
-        "p:cTn", id=alloc_id(), presetID=preset_id, presetClass="entr",
-        presetSubtype=0, fill="hold", grpId=0, nodeType="clickEffect")
-    _timing_cond(_timing_el(preset, "p:stCondLst"), 0)
-    preset_children = _timing_el(preset, "p:childTnLst")
-
-    set_el = _timing_el(preset_children, "p:set")
-    set_bhvr = _timing_el(set_el, "p:cBhvr")
-    set_ctn = _timing_el(set_bhvr, "p:cTn", id=alloc_id(), dur=1, fill="hold")
-    _timing_cond(_timing_el(set_ctn, "p:stCondLst"), 0)
-    _timing_el(_timing_el(set_bhvr, "p:tgtEl"), "p:spTgt", spid=shape.shape_id)
-    attr = _timing_el(_timing_el(set_bhvr, "p:attrNameLst"), "p:attrName")
-    attr.text = "style.visibility"
-    _timing_el(_timing_el(set_el, "p:to"), "p:strVal", val="visible")
-
-    eff = _timing_el(preset_children, "p:animEffect",
-                     transition="in", filter=filter_name)
-    eff_bhvr = _timing_el(eff, "p:cBhvr")
-    _timing_el(eff_bhvr, "p:cTn", id=alloc_id(), dur=duration_ms)
-    _timing_el(_timing_el(eff_bhvr, "p:tgtEl"), "p:spTgt", spid=shape.shape_id)
+    node_type = _ENTRANCE_TRIGGERS[trigger]
+    if trigger == "click":
+        if timing is None:
+            timing, seq_children = _new_timing(sld, alloc_id)
+        # 一次点击 = 一个 par：onClick 条件 + hold 并行组 + preset par，
+        # 与 spike 的单效果子树逐节点一致（click 档输出不变）。
+        click_ctn = _timing_el(_timing_el(seq_children, "p:par"), "p:cTn",
+                               id=alloc_id(), fill="hold")
+        _timing_cond(_timing_el(click_ctn, "p:stCondLst"),
+                     "indefinite", evt="onClick")
+        hold_ctn = _timing_el(
+            _timing_el(_timing_el(click_ctn, "p:childTnLst"), "p:par"),
+            "p:cTn", id=alloc_id(), fill="hold")
+        _timing_cond(_timing_el(hold_ctn, "p:stCondLst"), 0)
+        _append_preset(_timing_el(hold_ctn, "p:childTnLst"), alloc_id, shape,
+                       preset_id, filter_name, duration_ms, node_type)
+    else:
+        # with/after 挂在上一效果上：页上无前置效果（或末点击步结构不合
+        # 预期）直接报错，不生成悬空档、不动原树。
+        step = _last_click_step(seq_children) if timing is not None else None
+        if step is None:
+            raise ValueError(
+                f"trigger={trigger!r} 需要本页已有前置动画效果"
+                "（先用 trigger='click' 加一个），不生成悬空的 with/after")
+        step_children, group_children = step
+        if trigger == "after_previous":
+            # 同一点击步内新开并行组：组间按序接续，组内同时。
+            hold_ctn = _timing_el(_timing_el(step_children, "p:par"),
+                                  "p:cTn", id=alloc_id(), fill="hold")
+            _timing_cond(_timing_el(hold_ctn, "p:stCondLst"), 0)
+            group_children = _timing_el(hold_ctn, "p:childTnLst")
+        _append_preset(group_children, alloc_id, shape,
+                       preset_id, filter_name, duration_ms, node_type)
 
     if not existing:
         # timing 位：cSld/clrMapOvr/transition 之后、extLst 之前，插错判损坏。
