@@ -608,7 +608,7 @@ _CHART_KINDS = {
 
 
 def chart_page(prs, title, categories, series, notes, page_no, total,
-               kicker=None, source="", unit="", kind="column"):
+               kicker=None, source="", unit="", kind="column", alt=None):
     """原生图表 + 右侧注解。series=[(系列名, [数值], PALETTE键)]
 
     kind：column（默认，竖柱）/ bar（横条，类目名长时用）/ line
@@ -624,10 +624,13 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     line 数据标签只能 ABOVE（OUTSIDE_END 对折线非法），线宽 2.75pt、
     标记点圆点 7pt 填充系列色+bg 描边；多系列数值贴近时标签仍可能
     相撞，目检时留意（pitfalls §6.6）。
+    alt：图表替代文本（v1.24.0），写 graphicFrame 的 cNvPr/@descr；
+    说清图表传达的结论与关键数值，不复述标题。None 不写。
     """
     if kind not in _CHART_KINDS:
         raise ValueError(
             f"kind 须为 column/bar/line 之一，收到 {kind!r}")
+    _validate_alt(alt)
     s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
@@ -636,8 +639,10 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     for name, vals, _c in series:
         cd.add_series(name, vals)
     gx, gy, gw, gh = MARGIN, BODY_TOP + 0.2, 7.6, 4.85
-    chart = s.shapes.add_chart(_CHART_KINDS[kind],
-                               Inches(gx), Inches(gy), Inches(gw), Inches(gh), cd).chart
+    gf = s.shapes.add_chart(_CHART_KINDS[kind],
+                            Inches(gx), Inches(gy), Inches(gw), Inches(gh), cd)
+    _set_alt(gf, alt)
+    chart = gf.chart
     if kind == "bar":
         chart.category_axis.reverse_order = True
         crosses = chart.value_axis._element.find(qn("c:crosses"))
@@ -919,7 +924,29 @@ def vs_page(prs, title, left, right, page_no, total, kicker=None):
 
 # ---------- 图片版式（v1.4.0） ----------
 
-def add_image_cover(slide, path, x, y, w, h):
+def _validate_alt(alt):
+    """alt 校验（v1.24.0）：None = 不写（旧行为逐字节不变）；给了就须是
+    非空文本——空 alt 在读屏里等于没写，静默接受只会掩盖漏写。"""
+    if alt is not None and not str(alt).strip():
+        raise ValueError("alt 须为非空文本（不写替代文本就传 None）")
+
+
+def _set_alt(shape, alt):
+    """把替代文本写进形状的 p:cNvPr/@descr（v1.24.0，PowerPoint 无障碍
+    检查器与读屏读的就是这个属性）。图片在 p:nvPicPr、图表 graphicFrame
+    在 p:nvGraphicFramePr 下，取元素内第一个 cNvPr 两者通用。
+    alt=None 不动 XML，保证旧输出逐字节不变。"""
+    if alt is None:
+        return
+    _validate_alt(alt)
+    for el in shape._element.iter():
+        if el.tag == qn("p:cNvPr"):
+            el.set("descr", str(alt).strip())
+            return
+    raise ValueError(f"形状 {shape.shape_id} 无 p:cNvPr，写不了 alt")
+
+
+def add_image_cover(slide, path, x, y, w, h, alt=None):
     """把图片按目标框 cover-crop 填充：不变形、不拉伸，超出部分居中裁掉。
 
     原理：用 python-pptx 的 crop 属性（写入 DrawingML 的 srcRect），不预裁剪文件。
@@ -927,7 +954,10 @@ def add_image_cover(slide, path, x, y, w, h):
     各裁 (1 - 框比/图比)/2，图更高就上下各裁 (1 - 图比/框比)/2。渲染端只显示
     srcRect 区域并缩放进 frame；裁后区域宽高比与框一致，所以不变形。
     原图只存一份、换框只改 crop 数值，是选 crop 路线而非 PIL 预裁剪的原因。
+    alt：替代文本（v1.24.0），写 cNvPr/@descr；说清图传达的信息，
+    不复述标题/caption。None 不写。
     """
+    _validate_alt(alt)
     from PIL import Image
     iw, ih = Image.open(path).size
     img_ratio, box_ratio = iw / ih, w / h
@@ -940,6 +970,7 @@ def add_image_cover(slide, path, x, y, w, h):
         crop = (1 - img_ratio / box_ratio) / 2
         pic.crop_top = crop
         pic.crop_bottom = crop
+    _set_alt(pic, alt)
     return pic
 
 
@@ -952,11 +983,14 @@ def _set_fill_alpha(shape, opacity_pct):
     srgb.append(alpha)
 
 
-def image_full(prs, image, title, caption="", page_no=None, total=None):
+def image_full(prs, image, title, caption="", page_no=None, total=None,
+               alt=None):
     """全幅图片页：图铺满整个画布（cover-crop），底部压一条半透明深色标题条，
-    条内标题 + 一行说明。适合章节封面、实景展示页；主体别放在画面最下 1.3in。"""
+    条内标题 + 一行说明。适合章节封面、实景展示页；主体别放在画面最下 1.3in。
+    alt 为图片替代文本（v1.24.0），None 不写。"""
+    _validate_alt(alt)
     s = blank(prs)
-    add_image_cover(s, image, 0, 0, SLIDE_W, SLIDE_H)
+    add_image_cover(s, image, 0, 0, SLIDE_W, SLIDE_H, alt=alt)
     bar_h = 1.30
     bar = rect(s, 0, SLIDE_H - bar_h, SLIDE_W, bar_h, fill="deep")
     _set_fill_alpha(bar, 78)
@@ -972,19 +1006,22 @@ def image_full(prs, image, title, caption="", page_no=None, total=None):
     return s
 
 
-def image_side(prs, title, points, image, page_no, total, kicker=None, side="right"):
+def image_side(prs, title, points, image, page_no, total, kicker=None,
+               side="right", alt=None):
     """图文侧栏页：图占一侧全高（5.75in ≈ 43% 宽，cover-crop），另一侧结论句
     标题 + 要点列表。points 同 bullets：[(小标题, 正文), ...]，最多 3 条。
-    side="right" 图在右（默认），"left" 图在左；页眉与页脚都收进文本侧，不压图。"""
+    side="right" 图在右（默认），"left" 图在左；页眉与页脚都收进文本侧，不压图。
+    alt 为图片替代文本（v1.24.0），None 不写。"""
     assert side in ("left", "right")
+    _validate_alt(alt)
     s = blank(prs)
     bg_fill(s)
     img_w = 5.75
     if side == "right":
-        add_image_cover(s, image, SLIDE_W - img_w, 0, img_w, SLIDE_H)
+        add_image_cover(s, image, SLIDE_W - img_w, 0, img_w, SLIDE_H, alt=alt)
         tx, tw = MARGIN, SLIDE_W - img_w - MARGIN - 0.55
     else:
-        add_image_cover(s, image, 0, 0, img_w, SLIDE_H)
+        add_image_cover(s, image, 0, 0, img_w, SLIDE_H, alt=alt)
         tx, tw = img_w + 0.55, SLIDE_W - img_w - 0.55 - MARGIN
     rect(s, tx, TITLE_TOP + 0.08, 0.09, 0.62, fill="accent")
     hx = tx + 0.28
@@ -1012,18 +1049,24 @@ def image_side(prs, title, points, image, page_no, total, kicker=None, side="rig
 
 def gallery4(prs, title, items, page_no, total, kicker=None):
     """四宫格图页：items = [(图片路径, caption), ...] 恰好 4 项，2×2 排列。
-    每格图片 cover-crop 填充（格子 5.85×2.02in），下方一行 caption（≤ 一行）。"""
+    每格图片 cover-crop 填充（格子 5.85×2.02in），下方一行 caption（≤ 一行）。
+    每项可带第三元 alt 替代文本 (图片, caption, alt)（v1.24.0），
+    二元组旧写法不变。"""
     assert len(items) == 4, "gallery4 需要恰好 4 项 (图片, caption)"
+    for item in items:  # 建页前先验 alt，非法不留半页
+        _validate_alt(item[2] if len(item) > 2 else None)
     s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
     gap, img_h, cap_h = 0.30, 2.02, 0.34
     cw = (CONTENT_W - gap) / 2
     y0, pitch = BODY_TOP + 0.18, img_h + cap_h + 0.30
-    for i, (path, cap) in enumerate(items):
+    for i, item in enumerate(items):
+        path, cap = item[0], item[1]
+        alt = item[2] if len(item) > 2 else None
         r, c = divmod(i, 2)
         x, y = MARGIN + c * (cw + gap), y0 + r * pitch
-        add_image_cover(s, path, x, y, cw, img_h)
+        add_image_cover(s, path, x, y, cw, img_h, alt=alt)
         add_text(s, x, y + img_h + 0.06, cw, cap_h,
                  [(cap, dict(size=FS_CAPTION, color="gray"))])
     footer(s, page_no, total)

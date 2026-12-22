@@ -7,19 +7,6 @@
 
 ## 待办（按优先级排序）
 
-- [ ] 图片/图表 alt text（无障碍）：design-research §5 已把无障碍
-  列为设计项，但 deck_lib 图片版式（image_full/image_side/
-  gallery4/add_image_cover）与 chart_page 都不写替代文本，读屏
-  与 PowerPoint 无障碍检查器全报缺失。加 `alt` 参数写入
-  `p:cNvPr/@descr`（图表写 graphicFrame 的 cNvPr）；check_pptx
-  打印 alt 覆盖汇总行（同备注覆盖口径，只统计不 WARN，避免
-  旧 deck 一夜全黄）。验收：①不传 alt 时两示例 deck slide XML
-  逐字节不变；②传 alt 的图片页+图表页 descr 实读回一致，
-  check_pptx 覆盖行计数正确；③LibreOffice 往返后 descr 保留
-  （实测，不保留就如实记 pitfalls 并降级为「仅 PowerPoint 面」
-  说明）；④pytest 全过、旧示例回归 PASS；⑤SKILL.md 加 alt
-  写作一句规范（说清图传达的信息，不复述标题）。
-
 - [ ] 目录页内部跳转链接（toc 可点击）：toc 现为纯文本，阅读型
   deck 在 PowerPoint/PDF 里点目录跳不到章节页。python-pptx 无
   内部跳转 API，须 XML 层给 run 挂 `a:hlinkClick`
@@ -35,6 +22,15 @@
   ⑤pitfalls 新增一节记内部跳转的 XML 结构与验证边界。
 
 ## 已完成
+
+- v1.24.0 图片/图表 alt text（image_full/image_side/add_image_cover/
+  chart_page 加 alt 参数、gallery4 每项第三元，写 cNvPr/@descr，空 alt
+  报错不建页；check_pptx alt 覆盖行只统计不 WARN，文件名式 descr 不算
+  覆盖——python-pptx 默认把源文件名写进 descr；不传 alt 两示例 slide
+  XML 哈希逐字节不变，验证 deck 覆盖 4/6 计数正确、descr 实读回一致，
+  LibreOffice 往返图片 descr 保留、图表 descr 被丢（覆盖 4/6→3/6，
+  图表 alt 仅 PowerPoint 面，见 pitfalls §15），渲染目检干净，
+  pytest 81→84）
 
 - v1.23.0 add_entrance 触发档扩展（with_previous 挂进上一效果并行组、
   after_previous 同点击步新开并行组接续；无前置效果报错不生成悬空档；

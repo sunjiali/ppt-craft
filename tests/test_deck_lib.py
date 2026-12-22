@@ -1244,3 +1244,73 @@ def test_checker_examples_no_new_picture_warns():
         r = _run_checker(os.path.join(ex_dir, name))
         assert r.returncode == 0, r.stdout
         assert "WARN" not in r.stdout, (name, r.stdout)
+
+
+def _descr_of(shape):
+    for el in shape._element.iter():
+        if el.tag == qn("p:cNvPr"):
+            return el.get("descr")
+    return None
+
+
+def test_alt_text_written_to_pictures_and_chart(tmp_path):
+    """v1.24.0：image_full/image_side/gallery4 三元组/chart_page 的 alt
+    写进 cNvPr/@descr 且实读回一致；gallery4 二元组与不传 alt 不写 descr。"""
+    img = _make_img(tmp_path, "alt.png", 1600, 900)
+    prs = dl.new_deck()
+    s1 = dl.image_full(prs, img, "全幅标题", alt="机房冷通道全景，蓝色照明")
+    pics = [sh for sh in s1.shapes if sh.shape_type == 13]
+    assert [_descr_of(p) for p in pics] == ["机房冷通道全景，蓝色照明"]
+    s2 = dl.image_side(prs, "侧栏标题", [("要点", "正文")], img, 2, 4,
+                       alt="服务器前面板特写")
+    pics = [sh for sh in s2.shapes if sh.shape_type == 13]
+    assert [_descr_of(p) for p in pics] == ["服务器前面板特写"]
+    s3 = dl.gallery4(prs, "四宫格", [(img, "甲", "图甲说明"), (img, "乙"),
+                                     (img, "丙", "图丙说明"), (img, "丁")],
+                     3, 4)
+    pics = [sh for sh in s3.shapes if sh.shape_type == 13]
+    # 二元组不写 alt：descr 保持 python-pptx 默认的源文件名（不算覆盖，
+    # 见 check_pptx.alt_coverage），逐字节兼容旧输出
+    assert [_descr_of(p) for p in pics] == ["图甲说明", "alt.png",
+                                            "图丙说明", "alt.png"]
+    s4 = dl.chart_page(prs, "图表标题", ["A", "B"], [("系列", [1, 2], "primary")],
+                       ["注解"], 4, 4, alt="柱状图：B 为 A 的两倍")
+    charts = [sh for sh in s4.shapes if getattr(sh, "has_chart", False)]
+    assert [_descr_of(c) for c in charts] == ["柱状图：B 为 A 的两倍"]
+
+
+def test_alt_empty_raises_without_slide(tmp_path):
+    """空 alt 报错且不建页（同未知 kind 口径）；add_image_cover 同样。"""
+    img = _make_img(tmp_path, "alt2.png", 800, 600)
+    prs = dl.new_deck()
+    n0 = len(prs.slides._sldIdLst)
+    with pytest.raises(ValueError):
+        dl.image_full(prs, img, "标题", alt="  ")
+    with pytest.raises(ValueError):
+        dl.chart_page(prs, "标题", ["A"], [("系列", [1], "primary")],
+                      ["注解"], 1, 1, alt="")
+    with pytest.raises(ValueError):
+        dl.gallery4(prs, "标题", [(img, "甲", "")] + [(img, "x")] * 3, 1, 1)
+    assert len(prs.slides._sldIdLst) == n0
+    s = dl.blank(prs)
+    with pytest.raises(ValueError):
+        dl.add_image_cover(s, img, 0, 0, 4, 3, alt="")
+
+
+def test_checker_alt_coverage_line(tmp_path):
+    """check_pptx alt 覆盖行计数正确（图片+图表），缺 alt 不报警。"""
+    img = _make_img(tmp_path, "alt3.png", 1600, 900)
+    prs = dl.new_deck()
+    dl.image_full(prs, img, "有 alt 的全幅页", alt="全幅图说明")
+    dl.image_side(prs, "无 alt 的侧栏页", [("要点", "正文")], img, 2, 3)
+    dl.chart_page(prs, "有 alt 的图表页", ["A", "B"],
+                  [("系列", [1, 2], "primary")], ["注解"], 3, 3,
+                  alt="图表说明")
+    for s in prs.slides:
+        dl.add_notes(s, "验证页。\n时长提示：无。")
+    p = str(tmp_path / "alt.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout
+    assert "alt 覆盖: 2 / 3（图片+图表）" in r.stdout
+    assert "结果: PASS" in r.stdout

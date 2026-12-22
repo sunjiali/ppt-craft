@@ -4,6 +4,7 @@
 宽高比偏差 >2% WARN，crop 计入有效像素）/ 转场结构（v1.6.0）/
 动画 timing 结构（v1.19.0：有 p:timing 时验位置序、cTn id 唯一、spTgt 指向、
 preset/dur/nodeType 枚举与触发档组合，非法 FAIL）/ 备注覆盖（v1.7.0）/
+alt 覆盖（v1.24.0：图片+图表 cNvPr/@descr 只统计不报警）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
 页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
@@ -26,7 +27,7 @@ preset/dur/nodeType 枚举与触发档组合，非法 FAIL）/ 备注覆盖（v1
 是制作建议值——低于建议但 ≥100 不报警，避免把「够用但不富余」刷成黄。
 溢出为启发式估算（按字宽≈字号、CJK 全宽计），抓明显塞爆，最终以渲染目检为准。
 """
-import sys, math, io
+import sys, math, io, re
 from pptx import Presentation
 from pptx.util import Emu
 from pptx.oxml.ns import qn
@@ -242,6 +243,34 @@ def check_picture(shape, page, fails, warns=None):
         ph_el = shape._element.find(f".//{qn('p:ph')}")
         if ph_el is not None and ph_el.get("type") == "pic":
             fails.append(f"p{page}: 图片占位符未填充（id {shape.shape_id}）")
+
+
+_FILENAME_DESCR = re.compile(
+    r"^[^/\\]+\.(png|jpe?g|gif|bmp|webp|svg|tiff?|emf|wmf)$", re.I)
+
+
+def alt_coverage(prs):
+    """alt 覆盖统计（v1.24.0）：图片 + 图表形状中 cNvPr/@descr 非空的
+    个数 / 总数。只统计不报警——旧 deck 无 alt 不该一夜全黄，覆盖行
+    让缺口可见即可（同备注覆盖口径，但备注缺失给 WARN、alt 不给：
+    装饰图本可无 alt，检查器无从区分）。
+    文件名式 descr 不算覆盖：python-pptx add_picture 默认把源文件名
+    写进 descr（如 "alt.png"），读屏念文件名等于没写，PowerPoint
+    无障碍检查器同样不认。"""
+    covered = total = 0
+    for slide in prs.slides:
+        for shape in _iter_shapes(slide.shapes):
+            if shape.shape_type != MSO_SHAPE_TYPE.PICTURE and \
+                    not getattr(shape, "has_chart", False):
+                continue
+            total += 1
+            for el in shape._element.iter():
+                if el.tag == qn("p:cNvPr"):
+                    descr = (el.get("descr") or "").strip()
+                    if descr and not _FILENAME_DESCR.match(descr):
+                        covered += 1
+                    break
+    return covered, total
 
 
 # 转场（v1.6.0）：ECMA-376 CT_SlideTransition 的合法子元素与属性枚举。
@@ -731,6 +760,8 @@ def main():
     print(f"主题: {theme}（来源：{theme_src}）")
     print(check_master(prs, palette_hex, warns))
     print(f"备注覆盖: {notes_covered} / {n}")
+    alt_covered, alt_total = alt_coverage(prs)
+    print(f"alt 覆盖: {alt_covered} / {alt_total}（图片+图表）")
     if anim_effects:
         print(f"动画: {anim_effects} 个 preset 效果（timing 结构已验，放映效果未验）")
     occ_parts = [f"p{i} {ratio * 100:.0f}%" + ("（关键页）" if key else "")

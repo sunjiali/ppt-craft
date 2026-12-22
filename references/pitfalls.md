@@ -181,6 +181,24 @@
   批量上，API 对未知 kind 直接报错。段落级 build（`p:bldLst`）
   仍未做——后续一次只加一档、每档过检查器正反用例。
 
+## 15. alt 替代文本：descr 默认是文件名，图表 descr 过不了 LibreOffice（v1.24.0 实测）
+
+- 替代文本住在形状的 `p:cNvPr/@descr`（图片在 `p:nvPicPr` 下、图表
+  graphicFrame 在 `p:nvGraphicFramePr` 下），PowerPoint 无障碍检查器与
+  读屏读的都是它。deck_lib 的 `alt` 参数（image_full / image_side /
+  add_image_cover / chart_page，gallery4 每项第三元）写的就是这个属性。
+- **坑一：python-pptx `add_picture` 默认把源文件名写进 descr**（如
+  `descr="verify.png"`）。所以「descr 非空」≠ 有 alt——读屏会把文件名
+  念出来，PowerPoint 检查器也不认。check_pptx 的 alt 覆盖统计因此把
+  文件名式 descr（`*.png/jpg/...`）判为未覆盖。图表 graphicFrame 无此
+  默认，descr 初始为空。
+- **坑二：LibreOffice 往返保留图片 descr、丢弃图表 descr**（v1.24.0
+  实测：三页验证 deck LO 转 PPTX 后图片 alt 全保留、图表 alt 变空，
+  alt 覆盖 4/6 → 3/6）。即图表 alt 目前只在 PowerPoint 面成立；经
+  LibreOffice 编辑/转换过的 deck 图表 alt 会丢，交付前以 check_pptx
+  覆盖行为准复查。PowerPoint 实机读屏未验（本机无 PowerPoint），
+  证据等级同 §11/§14：结构对照 ECMA-376 + LO 往返（图片面）。
+
 ## 来源
 
 - a:ea 东亚字体节点与顺序、16:9 三套等价尺寸（Inches 13.333×7.5 / 960×540pt /

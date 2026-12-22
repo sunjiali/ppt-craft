@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.23.0
+version: 1.24.0
 license: MIT
 ---
 
@@ -107,6 +107,13 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
   **不是把页面文字抄一遍**；②时长提示——这页建议讲多久、停留多久；
   ③数据出处——图表/表格页必须在备注里写清数据来源与口径（与页脚标注呼应）。
   演讲型 deck 备注要全覆盖；阅读型 deck 的备注写评审提示与口径说明。
+- 图片/图表替代文本（alt，v1.24.0）：`image_full/image_side/
+  add_image_cover/chart_page` 传 `alt=`，`gallery4` 每项可带第三元
+  `(图, caption, alt)`。alt 说清图/图表传达的信息与关键数值，
+  **不复述标题和 caption**（读屏会连着念，复述等于念两遍）；纯装饰图
+  可不传。注意 python-pptx 默认把文件名写进 descr，那不算 alt
+  （check_pptx 覆盖行按未覆盖计）；图表 alt 经 LibreOffice 转换会丢、
+  只在 PowerPoint 面成立，见 pitfalls §15。
 
 ### 5. 验证（两道门，缺一不可）
 1. **结构校验**：跑 `scripts/check_pptx.py <file.pptx>`——查页数、画布尺寸与
@@ -123,7 +130,9 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    preset/dur/nodeType 枚举与触发档组合（with/after 悬空、步内第二个
    clickEffect FAIL，v1.23.0），非法 FAIL；无动画不报错，见 pitfalls §14）、
    备注覆盖（统计有备注页数，
-   未全覆盖 WARN 不 FAIL，覆盖率单独打印）、标题行数（内容页标题估算
+   未全覆盖 WARN 不 FAIL，覆盖率单独打印）、alt 覆盖（v1.24.0：
+   图片+图表 descr 覆盖数单独打印一行、只统计不报警，文件名式
+   descr 不算覆盖，见 pitfalls §15）、标题行数（内容页标题估算
    >2 行 WARN——action title 上限两行，见 design-spec 可检查化口径）、
    标题质量（内容页标题有效字数 ≤6 字 →「标题过短」WARN，既无动词性词
    又无量化数字 →「缺少动词/量化数字」WARN；结构页标题「目录/大纲/议程/

@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.24.0 — 2026-12-22
+
+Alt text for pictures and charts (BACKLOG item 1): `alt=` on
+`image_full` / `image_side` / `add_image_cover` / `chart_page`, and an
+optional third tuple element `(image, caption, alt)` in `gallery4`.
+Written to `p:cNvPr/@descr` — the attribute PowerPoint's accessibility
+checker and screen readers read. Empty/whitespace alt raises
+`ValueError` before any slide is created; `alt=None` (default) leaves
+output byte-identical.
+
+- `check_pptx` prints an alt coverage line (`alt 覆盖: c / t（图片+图表）`),
+  statistics only, never a WARN — decorative images may legitimately
+  have no alt, and old decks should not turn yellow overnight.
+- Measured trap: python-pptx `add_picture` defaults `descr` to the
+  source filename, so "descr non-empty" does not mean alt text exists.
+  The coverage count treats filename-shaped descr (`*.png/jpg/...`) as
+  uncovered. Chart graphicFrames have no such default.
+- LibreOffice round-trip (measured): picture descr survives, chart
+  descr is dropped (coverage 4/6 → 3/6 on the verification deck).
+  Chart alt therefore holds on the PowerPoint side only; recorded in
+  pitfalls §15 with the filename-default trap.
+
+Verified: three-slide deck (image_full + mixed gallery4 + chart_page,
+all with alt where intended) — `check_pptx` PASS, zero WARN, alt
+coverage 4/6 as constructed; descr read back exactly for every shape;
+LibreOffice render inspection clean (no truncation/overlap); both
+example decks rebuilt with slide+chart XML hashes identical to the
+pre-change baseline, regression PASS zero WARN; pytest 81 → 84.
+Residual: PowerPoint screen-reader behaviour unverified (no
+PowerPoint on this machine); chart alt lost through LibreOffice
+conversion (above).
+
 ## v1.23.0 — 2026-12-21
 
 `add_entrance` trigger modes (BACKLOG item 1): `trigger="click"`
