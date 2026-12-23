@@ -1,5 +1,54 @@
 # Changelog
 
+## v1.25.0 — 2026-12-23
+
+Clickable TOC internal jump links (BACKLOG item 1): `toc(...,
+targets=[...])` with a list as long as `items` — each element a
+slide object, a 1-based page number (resolved to slide identity at
+call time), or `None` for an unlinked entry. The entry title run
+gets `a:hlinkClick` with `action="ppaction://hlinksldjump"` and an
+`r:id` rel to the target slide part (python-pptx has no internal
+jump API; XML layer, placed after latin/ea/cs in rPr child order).
+No `targets` → output byte-identical. Length mismatch / out-of-range
+page / foreign slide / bool raise `ValueError` before any slide is
+created. New `move_slide(prs, slide, to_index)` supports the build
+order this requires: chapter slides first, TOC last, then move it
+behind the cover — rels and jump targets are unaffected by the move.
+
+- Measured trap: renderers recolor link runs. The template theme has
+  `hlink=0000FF`/`folHlink=800080`; LibreOffice overrides the run's
+  explicit color with it and adds an underline, and its round-trip
+  writes `0000FF` back into the XML. Fix: `u="none"` on the link
+  run, and `new_deck` now writes palette primary/secondary into the
+  theme hlink/folHlink (theme part is a generic Part in python-pptx,
+  rewritten at blob level; slide XML unaffected). Link entries now
+  render identical to plain entries — no visual affordance, hover
+  cursor only, a deliberate layout choice.
+- Shape-level `cNvPr` links were probed and rejected: they render
+  clean, but LibreOffice PDF export drops them (no link annotation),
+  while run-level links produce `/Subtype/Link` annotations landing
+  on the correct pages. Recorded in pitfalls §16.
+- `check_pptx` gains a link check: dangling `r:id`, internal jump
+  without `r:id` or targeting a non-slide part, and non-`ppaction://`
+  action values FAIL (counterexample tests); other ppaction values
+  from foreign decks only get r:id resolution. Link counts print in
+  the summary when present.
+
+Verified: five-slide deck (cover + 3 chapter pages + TOC with
+slide-object / page-number / None targets, moved behind the cover)
+— `check_pptx` PASS, zero WARN, both `r:id`s resolve to pages 3/4;
+LibreOffice PDF carries 2 link annotations with Dest on pages 3/4
+(Kids order checked); LO round-trip to PPTX keeps both jumps and
+passes with zero WARN; LO render inspection of the TOC page clean
+(primary color, no underline, no truncation/overlap); both example
+decks rebuilt with slide+chart XML hashes identical to the v1.24.0
+baseline (theme part differs only in hlink/folHlink), regression
+PASS; pytest 84 → 89.
+Residual: PowerPoint click-through unverified (no PowerPoint on this
+machine) — ECMA-376 structure + checker resolution + LO PDF
+annotation destinations is the strongest available evidence,
+stated in SKILL.md/pitfalls §16.
+
 ## v1.24.0 — 2026-12-22
 
 Alt text for pictures and charts (BACKLOG item 1): `alt=` on

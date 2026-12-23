@@ -7,21 +7,20 @@
 
 ## 待办（按优先级排序）
 
-- [ ] 目录页内部跳转链接（toc 可点击）：toc 现为纯文本，阅读型
-  deck 在 PowerPoint/PDF 里点目录跳不到章节页。python-pptx 无
-  内部跳转 API，须 XML 层给 run 挂 `a:hlinkClick`
-  （action="ppaction://hlinksldjump" + r:id 指向目标 slide 的
-  rel）。toc 加可选 `targets`（与 items 等长的 slide 对象或
-  页序号列表），不传行为不变。验收：①不传 targets 时示例
-  deck slide XML 逐字节一致；②传 targets 的验证 deck：每条
-  hlinkClick 的 r:id 能解析到本包内目标 slide part，check_pptx
-  新增链接检查（悬空 r:id / action 非法 FAIL，有反例），
-  PASS 零 WARN；③LibreOffice 转 PDF 后链接保留可点（实测
-  PDF link annotation 指向正确页；不保留则如实记录并只宣称
-  PowerPoint 面）；④pytest 全过、旧示例回归 PASS；
-  ⑤pitfalls 新增一节记内部跳转的 XML 结构与验证边界。
+（空——下一轮按流程走调研轮补条目。）
 
 ## 已完成
+
+- v1.25.0 目录页内部跳转链接（toc targets 三形态 slide 对象/1 起
+  页序号/None，标题 run 挂 a:hlinkClick ppaction://hlinksldjump +
+  r:id rel，u="none" 压下划线；new_deck 把主题 hlink/folHlink
+  收进色板 primary/secondary——LO 实测拿模板 0000FF 覆盖链接色；
+  新增 move_slide 支撑先建章节页后建目录再挪位；check_pptx 链接
+  检查悬空 r:id/缺 r:id/目标非 slide/action 非法 FAIL 有反例；
+  不传 targets 示例 slide XML 逐字节一致，验证 deck 两条链接解析
+  到第 3/4 页、LO PDF link annotation Dest 落点正确、往返保留
+  零 WARN，形状级 cNvPr 链接被 LO PDF 丢弃已实测弃用，见
+  pitfalls §16，pytest 84→89；PowerPoint 实机点击未验）
 
 - v1.24.0 图片/图表 alt text（image_full/image_side/add_image_cover/
   chart_page 加 alt 参数、gallery4 每项第三元，写 cNvPr/@descr，空 alt

@@ -5,6 +5,8 @@
 动画 timing 结构（v1.19.0：有 p:timing 时验位置序、cTn id 唯一、spTgt 指向、
 preset/dur/nodeType 枚举与触发档组合，非法 FAIL）/ 备注覆盖（v1.7.0）/
 alt 覆盖（v1.24.0：图片+图表 cNvPr/@descr 只统计不报警）/
+链接（v1.25.0：a:hlinkClick 的 r:id 须能解析、内部跳转须指向 slide part，
+悬空/action 非法 FAIL）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
 页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
@@ -404,6 +406,50 @@ def check_timing(slide, page, fails):
     return effects
 
 
+# 链接（v1.25.0）：a:hlinkClick 挂在 run 的 rPr 或形状 cNvPr 下。
+# 内部跳转 = action="ppaction://hlinksldjump" + r:id 指向目标 slide
+# part 的 rel；外部链接 = 无 action（或 action 缺省）+ r:id 指向
+# external rel。只验结构可解析性，不验目标页内容对不对（那是作者的事）。
+_SLIDE_CONTENT_TYPE = \
+    "application/vnd.openxmlformats-officedocument.presentationml.slide+xml"
+
+
+def check_links(slide, page, fails):
+    """验本页全部 a:hlinkClick：r:id 若有须在本页 rels 里解析得到
+    （悬空 → FAIL，PowerPoint 点了没反应或判损坏）；action 若有须是
+    ppaction:// 形式（其它写法 → FAIL）；内部跳转
+    （ppaction://hlinksldjump）必须带 r:id 且目标 part 是 slide
+    （指到版式/图片等非 slide part → FAIL）。其余 ppaction 值
+    （hlinkshowjump 等外来 deck 的合法动作）只验 r:id 可解析、
+    不判非法。返回 (hlinkClick 总数, 内部跳转数)；无链接返回 (0, 0)。"""
+    total = jumps = 0
+    for el in slide._element.iter(qn("a:hlinkClick")):
+        total += 1
+        action = el.get("action")
+        r_id = el.get(qn("r:id"))
+        if action is not None and not action.startswith("ppaction://"):
+            fails.append(f"p{page}: hlinkClick action={action!r} 非法"
+                         "（须为 ppaction:// 形式或缺省）")
+        rel = None
+        if r_id is not None:
+            if r_id not in slide.part.rels:
+                fails.append(f"p{page}: hlinkClick r:id={r_id} 悬空"
+                             "（本页 rels 里无此关系）")
+            else:
+                rel = slide.part.rels[r_id]
+        if action == "ppaction://hlinksldjump":
+            jumps += 1
+            if r_id is None:
+                fails.append(f"p{page}: 内部跳转 hlinkClick 缺 r:id"
+                             "（无目标页）")
+            elif rel is not None and (rel.is_external or
+                                      rel.target_part.content_type
+                                      != _SLIDE_CONTENT_TYPE):
+                fails.append(f"p{page}: 内部跳转 r:id={r_id} 目标不是"
+                             " slide part")
+    return total, jumps
+
+
 def find_content_title(slide):
     """找内容页标题：顶部带（top ≤0.85"）、靠左（left ≤2.2"）、最大字号 ≥28pt
     的文本框里最靠上的一个；无则返回 None。正好覆盖 header() 的锁定位置，
@@ -714,12 +760,16 @@ def main():
 
     color_seen = set()
     anim_effects = 0
+    link_total = link_jumps = 0
     occ_summary = []  # (占用率, 是否关键页)，逐页汇总打印
     slide_w_in = prs.slide_width / 914400
     slide_h_in = prs.slide_height / 914400
     for i, slide in enumerate(prs.slides, 1):
         check_transition(slide, i, fails)
         anim_effects += check_timing(slide, i, fails)
+        lt, lj = check_links(slide, i, fails)
+        link_total += lt
+        link_jumps += lj
         check_title_lines(slide, i, warns)
         check_title_quality(slide, i, warns)
         occ_summary.append(check_density(slide, i, warns, slide_w_in, slide_h_in))
@@ -764,6 +814,9 @@ def main():
     print(f"alt 覆盖: {alt_covered} / {alt_total}（图片+图表）")
     if anim_effects:
         print(f"动画: {anim_effects} 个 preset 效果（timing 结构已验，放映效果未验）")
+    if link_total:
+        print(f"链接: {link_total} 个 hlinkClick（内部跳转 {link_jumps} 个，"
+              "r:id 已解析到目标 part）")
     occ_parts = [f"p{i} {ratio * 100:.0f}%" + ("（关键页）" if key else "")
                  for i, (ratio, key) in enumerate(occ_summary, 1)]
     print("内容占用: " + " · ".join(occ_parts))

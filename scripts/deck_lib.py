@@ -109,6 +109,27 @@ def new_deck(theme="default"):
     master_bg = prs.slide_masters[0].background.fill
     master_bg.solid()
     master_bg.fore_color.rgb = PALETTE["bg"]
+    # 链接色收进色板（v1.25.0）：模板主题 hlink=0000FF/folHlink=800080
+    # 是 Office 默认蓝/紫，渲染器（实测 LibreOffice）会拿它覆盖链接
+    # run 的显式颜色——目录跳转条目直接变蓝。hlink=primary、
+    # folHlink=secondary 后链接与版式同色系；只动 theme part，
+    # slide XML 不受影响。见 pitfalls §16。
+    for part in prs.part.package.iter_parts():
+        if part.content_type.endswith("theme+xml"):
+            # theme part 在 python-pptx 里是通用 Part（无 _element），
+            # 只能 blob 层解析改写再塞回 _blob。
+            from lxml import etree
+            root = etree.fromstring(part.blob)
+            clr_scheme = root.find(qn("a:themeElements")).find(
+                qn("a:clrScheme"))
+            for tag, key in (("a:hlink", "primary"),
+                             ("a:folHlink", "secondary")):
+                srgb = clr_scheme.find(qn(tag)).find(qn("a:srgbClr"))
+                if srgb is not None:
+                    srgb.set("val", str(PALETTE[key]))
+            part._blob = etree.tostring(
+                root, xml_declaration=True, encoding="UTF-8",
+                standalone=True)
     return prs
 
 
@@ -501,21 +522,113 @@ def cover_hero(prs, title, subtitle, meta=""):
     return s
 
 
-def toc(prs, items, page_no, total, title="目录"):
+def _resolve_toc_targets(prs, items, targets):
+    """把 toc 的 targets 解析成 slide 对象列表（None = 该条不挂链接）。
+
+    元素三选一：本 deck 已有的 slide 对象、1 起的页序号（按调用时刻的
+    页序解析成 slide 身份，之后 move_slide 挪页不影响跳转目标）、None。
+    目标页必须已建好——链接是 slide part 之间的 rel，指向不存在的页
+    无从建起；先建章节页、后建目录页再 move_slide 挪到封面后，
+    是带链接目录的标准顺序（见 toc docstring）。非法元素/长度不符
+    在建页前报错，不留半页。"""
+    if targets is None:
+        return [None] * len(items)
+    if len(targets) != len(items):
+        raise ValueError(
+            f"toc targets 长度 {len(targets)} 与 items 长度 {len(items)} 不符")
+    slides = list(prs.slides)
+    by_part = {id(s.part): s for s in slides}
+    out = []
+    for t in targets:
+        if t is None:
+            out.append(None)
+        elif isinstance(t, bool):
+            raise ValueError("toc targets 元素不能是 bool（页序号须为 int）")
+        elif isinstance(t, int):
+            if not 1 <= t <= len(slides):
+                raise ValueError(
+                    f"toc targets 页序号 {t} 超出当前页数 {len(slides)}"
+                    "（目标页须先建好，见 toc docstring）")
+            out.append(slides[t - 1])
+        elif id(getattr(t, "part", None)) in by_part:
+            out.append(by_part[id(t.part)])
+        else:
+            raise ValueError(
+                "toc targets 元素须是本 deck 已有的 slide 对象、"
+                "1 起页序号或 None")
+    return out
+
+
+def _add_slide_jump(run, from_slide, target_slide):
+    """给 run 挂内部跳转（v1.25.0）：a:hlinkClick action=
+    "ppaction://hlinksldjump" + r:id 指向目标 slide part 的 rel。
+    python-pptx 无内部跳转 API（run.hyperlink 只做外部 URL），
+    只能 XML 层写。hlinkClick 在 CT_TextCharacterProperties 子元素
+    序里排在 latin/ea/cs 之后——set_font 已写完三者，append 即落位；
+    插到 latin 之前 PowerPoint 会判文件损坏。同一目标多次 relate_to
+    复用同一 rId，多条目录指向同页不产生重复 rel。"""
+    r_id = from_slide.part.relate_to(target_slide.part, _RT.SLIDE)
+    r_pr = run._r.get_or_add_rPr()
+    # u="none" 压下划线：不写时渲染器给链接 run 自动加下划线
+    # （LibreOffice 实测），目录条目不需要网页式下划线当可点提示。
+    r_pr.set("u", "none")
+    r_pr.append(r_pr.makeelement(
+        qn("a:hlinkClick"),
+        {qn("r:id"): r_id, "action": "ppaction://hlinksldjump"}))
+
+
+def toc(prs, items, page_no, total, title="目录", targets=None):
+    """目录页：items=[(条目标题, 说明)]。
+
+    targets（v1.25.0，可选）：与 items 等长的列表，元素为目标 slide
+    对象 / 1 起页序号 / None（该条不挂链接）；传了则条目标题 run 挂
+    内部跳转，PowerPoint 放映/阅读与 PDF 里可点跳章节页。不传行为
+    与旧版逐字节一致。目标页须已建好（链接是 part 间 rel）：带链接
+    的标准顺序是先建封面与各章节页、再建 toc、最后 move_slide(prs,
+    toc_slide, 1) 把目录挪到封面后——跳转按 slide 身份走，挪页不
+    影响目标，页码域按新页序渲染。"""
+    resolved = _resolve_toc_targets(prs, items, targets)
     s = _content_slide(prs)
     bg_fill(s)
     header(s, title)
     y = BODY_TOP + 0.25
-    for i, (t, d) in enumerate(items, 1):
+    for i, ((t, d), target) in enumerate(zip(items, resolved), 1):
         add_text(s, MARGIN + 0.3, y, 0.9, 0.6,
                  [(f"{i:02d}", dict(size=28, color="accent", bold=True))])
-        add_text(s, MARGIN + 1.3, y + 0.02, 7.5, 0.5,
-                 [(t, dict(size=22, color="primary", bold=True))])
+        box = add_text(s, MARGIN + 1.3, y + 0.02, 7.5, 0.5,
+                       [(t, dict(size=22, color="primary", bold=True))])
+        if target is not None:
+            _add_slide_jump(box.text_frame.paragraphs[0].runs[0], s, target)
         add_text(s, MARGIN + 1.3, y + 0.48, 9.5, 0.4,
                  [(d, dict(size=FS_CAPTION, color="gray"))])
         y += 1.18
     footer(s, page_no, total)
     return s
+
+
+def move_slide(prs, slide, to_index):
+    """把已建好的 slide 移到 to_index（0 起）位置，返回该 slide。
+
+    主要给带链接的 toc 用：章节页先建、目录页后建，再挪到封面后
+    （move_slide(prs, toc_slide, 1)）。只动 presentation.xml 的
+    sldIdLst 顺序，slide part 与其 rels（含内部跳转）原样保留；
+    版式页脚的 slidenum 域按新页序渲染。slide 不在本 deck 或
+    to_index 越界时报错、不动顺序。"""
+    sld_id_lst = prs.slides._sldIdLst
+    ids = list(sld_id_lst)
+    if not 0 <= to_index < len(ids):
+        raise ValueError(
+            f"move_slide to_index {to_index} 超出页数范围 0–{len(ids) - 1}")
+    el = None
+    for sld_id in ids:
+        if prs.part.rels[sld_id.get(qn("r:id"))].target_part is slide.part:
+            el = sld_id
+            break
+    if el is None:
+        raise ValueError("move_slide 的 slide 不在本 deck 中")
+    sld_id_lst.remove(el)
+    sld_id_lst.insert(to_index, el)
+    return slide
 
 
 def bullets(prs, title, points, page_no, total, kicker=None, side=None,

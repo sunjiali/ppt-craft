@@ -1314,3 +1314,130 @@ def test_checker_alt_coverage_line(tmp_path):
     assert r.returncode == 0, r.stdout
     assert "alt 覆盖: 2 / 3（图片+图表）" in r.stdout
     assert "结果: PASS" in r.stdout
+
+
+# ---------- 目录内部跳转（v1.25.0） ----------
+
+def _hlinks(slide):
+    return list(slide._element.iter(qn("a:hlinkClick")))
+
+
+def test_toc_targets_link_to_slides(tmp_path):
+    """targets 三形态（slide 对象/页序号/None）：hlinkClick 挂标题 run、
+    r:id 解析到目标 slide part、u="none"、rPr 子序在 latin/ea/cs 之后；
+    move_slide 把目录挪到封面后链接目标不变；检查器 PASS 零 WARN。"""
+    prs = dl.new_deck()
+    dl.cover(prs, "跳转验证", "副题", "")
+    s_a = dl.bullets(prs, "第一章结论先行，跳转落点正确",
+                     [("要点甲", "正文甲")], 3, 5)
+    s_b = dl.bullets(prs, "第二章页序号解析，挪页不影响目标",
+                     [("要点乙", "正文乙")], 4, 5)
+    dl.bullets(prs, "第三章无链接条目保持纯文本", [("要点丙", "正文丙")], 5, 5)
+    toc = dl.toc(prs, [("第一章", "slide 对象"), ("第二章", "页序号"),
+                       ("第三章", "不挂链接")], 2, 5,
+                 targets=[s_a, 3, None])  # 调用时 s_b 是第 3 页
+    links = _hlinks(toc)
+    assert len(links) == 2
+    assert [toc.part.rels[el.get(qn("r:id"))].target_part
+            for el in links] == [s_a.part, s_b.part]
+    for el in links:
+        assert el.get("action") == "ppaction://hlinksldjump"
+        r_pr = el.getparent()
+        assert r_pr.get("u") == "none"
+        tags = [c.tag.split("}")[-1] for c in r_pr]
+        assert tags.index("hlinkClick") > tags.index("cs")
+    dl.move_slide(prs, toc, 1)
+    assert [s.part for s in prs.slides][1] is toc.part
+    assert [toc.part.rels[el.get(qn("r:id"))].target_part
+            for el in _hlinks(toc)] == [s_a.part, s_b.part]
+    for s in prs.slides:
+        dl.add_notes(s, "验证页。\n时长提示：无。")
+    p = str(tmp_path / "toc-links.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout
+    assert "链接: 2 个 hlinkClick（内部跳转 2 个" in r.stdout
+    assert "WARN" not in r.stdout
+
+
+def test_toc_without_targets_has_no_links():
+    """不传 targets：无 hlinkClick、toc part 无 slide rel（旧行为）。"""
+    prs = dl.new_deck()
+    dl.cover(prs, "标题", "副题", "")
+    toc = dl.toc(prs, [("条目", "说明")], 2, 2)
+    assert _hlinks(toc) == []
+    assert all("slide" != rel.reltype.split("/")[-1]
+               for rel in toc.part.rels.values())
+
+
+def test_toc_targets_guards_raise_without_slide():
+    """长度不符/页序号越界/外来 slide/bool 报错且不建页；
+    move_slide 越界/外来 slide 报错不动顺序。"""
+    prs = dl.new_deck()
+    dl.cover(prs, "标题", "副题", "")
+    other = dl.new_deck()
+    foreign = dl.cover(other, "外来", "副题", "")
+    prs = dl.new_deck()
+    dl.cover(prs, "标题", "副题", "")
+    n0 = len(prs.slides._sldIdLst)
+    for bad in ([1, 2], [99], [0], [foreign], [True], ["2"]):
+        with pytest.raises(ValueError):
+            dl.toc(prs, [("条目", "说明")], 2, 2, targets=bad)
+    assert len(prs.slides._sldIdLst) == n0
+    toc = dl.toc(prs, [("条目", "说明")], 2, 2)
+    with pytest.raises(ValueError):
+        dl.move_slide(prs, toc, 5)
+    with pytest.raises(ValueError):
+        dl.move_slide(prs, foreign, 0)
+    assert [s.part for s in prs.slides][-1] is toc.part
+
+
+def test_checker_link_counterexamples():
+    """检查器链接反例：悬空 r:id / 内部跳转缺 r:id / action 非法 /
+    跳转目标非 slide part 均 FAIL；合法跳转不报。"""
+    chk = _load_checker()
+    prs = dl.new_deck()
+    dl.cover(prs, "标题", "副题", "")
+    s_a = dl.bullets(prs, "目标页结论完整，跳转可达", [("要点", "正文")], 3, 3)
+    toc = dl.toc(prs, [("第一章", "说明")], 2, 3, targets=[s_a])
+    fails = []
+    assert chk.check_links(toc, 2, fails) == (1, 1) and fails == []
+    el = _hlinks(toc)[0]
+    good_rid = el.get(qn("r:id"))
+
+    el.set(qn("r:id"), "rId999")
+    fails = []
+    chk.check_links(toc, 2, fails)
+    assert any("悬空" in f for f in fails)
+
+    del el.attrib[qn("r:id")]
+    fails = []
+    chk.check_links(toc, 2, fails)
+    assert any("缺 r:id" in f for f in fails)
+
+    el.set(qn("r:id"), good_rid)
+    el.set("action", "jump-to-slide")
+    fails = []
+    chk.check_links(toc, 2, fails)
+    assert any("action" in f and "非法" in f for f in fails)
+
+    el.set("action", "ppaction://hlinksldjump")
+    layout_rid = next(r.rId for r in toc.part.rels.values()
+                      if r.reltype.endswith("slideLayout"))
+    el.set(qn("r:id"), layout_rid)
+    fails = []
+    chk.check_links(toc, 2, fails)
+    assert any("不是 slide part" in f for f in fails)
+
+
+def test_theme_hlink_colors_in_palette():
+    """new_deck 把主题 hlink/folHlink 收进色板（primary/secondary），
+    不再是 Office 默认蓝 0000FF/紫 800080（渲染器拿它覆盖链接色）。"""
+    import re
+    for theme, expect in (("default", ["1B2A4A", "2E7D6B"]),
+                          ("dark", ["8FB4DE", "4CC2A8"])):
+        prs = dl.new_deck(theme)
+        blob = next(p.blob.decode() for p in prs.part.package.iter_parts()
+                    if p.content_type.endswith("theme+xml"))
+        assert re.findall(
+            r"<a:(?:hlink|folHlink)><a:srgbClr val=\"(\w+)\"", blob) == expect

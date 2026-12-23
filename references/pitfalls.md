@@ -199,6 +199,48 @@
   覆盖行为准复查。PowerPoint 实机读屏未验（本机无 PowerPoint），
   证据等级同 §11/§14：结构对照 ECMA-376 + LO 往返（图片面）。
 
+## 16. 目录内部跳转：hlinkClick 结构、链接色与验证边界（v1.25.0 实测）
+
+- 内部跳转的 XML：标题 run 的 `a:rPr` 下挂
+  `<a:hlinkClick r:id="rIdN" action="ppaction://hlinksldjump"/>`，
+  `r:id` 是本页 part 到目标 slide part 的 rel（reltype
+  `.../relationships/slide`）。python-pptx 无内部跳转 API
+  （`run.hyperlink` 只做外部 URL），只能 XML 层写。两个落位约束：
+  hlinkClick 在 CT_TextCharacterProperties 子元素序里排在
+  latin/ea/cs 之后（插前面 PowerPoint 判损坏）；同一目标多次
+  `relate_to` 复用同一 rId，多条目录指同页不产生重复 rel。
+- **目标页必须先建好**：链接是 part 间 rel，指向不存在的页无从
+  建起。带链接目录的标准顺序：先建封面与各章节页 → 建 toc
+  （`targets` 传 slide 对象 / 1 起页序号 / None，页序号按调用
+  时刻解析成 slide 身份）→ `move_slide(prs, toc_slide, 1)` 挪到
+  封面后。挪页只动 sldIdLst 顺序，rel 与跳转目标不受影响，
+  slidenum 页码域按新页序渲染。
+- **坑一：链接 run 会被渲染器改色加下划线。** 模板主题
+  `hlink=0000FF`/`folHlink=800080`（Office 默认蓝/紫），
+  LibreOffice 拿它覆盖 run 的显式颜色并自动加下划线——目录条目
+  直接变蓝字下划线（v1.25.0 实测渲染），LO 往返还会把 0000FF
+  写回 XML 触发检查器调色板 WARN。修法两件套：run 的 rPr 写
+  `u="none"` 压下划线；`new_deck` 把主题 hlink/folHlink 改成
+  色板 primary/secondary（theme part 在 python-pptx 里是通用
+  Part、无 `_element`，须 blob 层解析改写）。修后 LO 渲染与
+  PDF 里链接条目与普通条目同色无下划线，往返件检查器零 WARN。
+  代价：可点性无视觉提示，只靠悬停光标——这是刻意的版式选择。
+- **坑二：形状级链接过不了 LibreOffice PDF。** 把 hlinkClick 挂
+  在形状 `p:cNvPr` 下渲染干净（整框可点、无改色），但 LO 转
+  PDF 时不生成 link annotation（实测 0 条）；run 级则生成
+  `/Subtype/Link` annotation 且 Dest 指向正确页（实测第一/二章
+  分别落到第 3/4 页）。阅读型 deck 要 PDF 可点就用 run 级，
+  这也是 toc targets 的实现选择。
+- 检查器面：check_pptx 验全部 `a:hlinkClick`——r:id 悬空、内部
+  跳转缺 r:id 或目标非 slide part、action 非 `ppaction://`
+  形式均 FAIL（反例在 pytest）；其余 ppaction 值
+  （hlinkshowjump 等外来 deck 合法动作）只验 r:id 可解析。
+- 验证边界（诚实说明）：**PowerPoint 实机点击未验**（本机无
+  PowerPoint），证据等级同 §11/§14：ECMA-376 结构 + 检查器
+  解析 + LibreOffice PDF annotation 落点实测 + LO 往返保留。
+  PowerPoint 面按 rPr 显式格式渲染（primary 色、u=none）是
+  规范推断，未实机确认。
+
 ## 来源
 
 - a:ea 东亚字体节点与顺序、16:9 三套等价尺寸（Inches 13.333×7.5 / 960×540pt /
