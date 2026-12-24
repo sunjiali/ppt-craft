@@ -1,5 +1,51 @@
 # Changelog
 
+## v1.25.1 — 2026-12-24
+
+Research round (docs only, no code change): the BACKLOG queue was
+empty after v1.25.0, so this round refills it with five items, each
+with hard acceptance criteria, derived from measured residual risks
+and python-pptx capability boundaries:
+
+1. `check_pptx` group-shape coverage — the v1.22.0 residual
+   (grouped pictures skip quality checks) is wider than recorded:
+   the main loop iterates top-level shapes only, so bounds, palette,
+   picture, text, and table checks are all blind inside groups
+   (only density and alt coverage recurse). Foreign decks almost
+   always carry groups. First step is a coordinate probe: whether
+   python-pptx reports group-child geometry in canvas or child
+   coordinates under group scaling must be measured, not assumed
+   from the `_iter_shapes` comment.
+2. External hyperlink API — v1.25.0 shipped internal jumps only;
+   source notes and references in reading decks still paste bare
+   URLs. `run.hyperlink.address` exists but hits the measured
+   link-recolor/underline trap and has no scheme validation
+   (`javascript:`/local paths must never enter a delivered deck).
+   The checker already resolves external rels; generation plus
+   external-target scheme validation is the missing half.
+3. `chart_page` number format and value-axis bounds — data labels
+   and ticks are renderer-default today (0.35 instead of 35%, no
+   thousands/万 scaling), and axis min/max/major unit are fully
+   automatic, so truncated-axis misreading cannot be controlled
+   at the component layer. python-pptx exposes the APIs; format
+   string interpretation must be measured per renderer.
+4. `check_pptx` text-contrast WARN — the accessibility line after
+   alt text: palette is fixed, but text-on-card / text-on-deep /
+   gray-on-card combinations were never measured. Background
+   determination is the hard part; only determinable solid
+   backgrounds are judged (prefer false negatives, same doctrine
+   as the title-quality heuristic).
+5. A second `add_entrance` preset — pitfalls §14's residual: only
+   fade is measured. One tier at a time, probe first (appear
+   presetID=1 vs fly-in presetID=5), no bulk-adding from the
+   preset table; checker gains presetID↔filter pairing validation
+   for known tiers without false-killing foreign decks.
+
+Verified: docs-only diff (BACKLOG.md, CHANGELOG.md, SKILL.md
+version); example decks `check_pptx` PASS and pytest re-run before
+release (results in the release report). No layout, checker, or
+library behaviour changes in this version.
+
 ## v1.25.0 — 2026-12-23
 
 Clickable TOC internal jump links (BACKLOG item 1): `toc(...,

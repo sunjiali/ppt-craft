@@ -7,7 +7,94 @@
 
 ## 待办（按优先级排序）
 
-（空——下一轮按流程走调研轮补条目。）
+1. **check_pptx group 形状全覆盖**（v1.22.0 残余：group 内图片不查
+   质量；实查代码更广——`main()` 主循环只遍历顶层形状，越界/调色板/
+   图片完整性与质量/文本框/表格检查对 group 子形状全部盲视，只有
+   密度与 alt 覆盖走了 `_iter_shapes` 递归。外来 deck 几乎必带
+   group，盲区等于检查器对最常见输入打折。坑在坐标：group 子形状
+   的 left/top/width 是子坐标系值还是画布绝对值、group 缩放
+   （chExt≠ext）时显示尺寸怎么换算，须先实测再写，不许照
+   `_iter_shapes` 现注释的「已是画布绝对坐标」想当然）
+   验收：①先做坐标探针——构造 group 缩放 ≠1 的 deck（XML 层改
+   grpSpPr/xfrm 的 ext/chExt），实测 python-pptx 子形状坐标口径，
+   结论写入 pitfalls 新节；②主循环改递归遍历，group 内图片的
+   DPI/拉伸、文本溢出/字号/ea 字体、调色板外颜色、越界均能命中
+   并报页码+形状 id，合成反例各一（group 内低清图、group 内
+   <12pt 字、group 内色板外色）；③缩放 group 内图片的显示尺寸
+   按探针结论换算后判 DPI，探针 deck 本身作回归用例；④两示例
+   deck（无 group）check 输出与改前逐行一致、零新增 WARN；
+   ⑤pytest 新增用例全过，LibreOffice 目检探针 deck 与判定一致。
+
+2. **外部超链接 API**（v1.25.0 只做了内部跳转；阅读型 deck 的
+   数据出处、参考文献、产品链接目前只能裸贴 URL 文本。python-pptx
+   `run.hyperlink.address` 能写外部链接，但会踩 v1.25.0 实测的
+   链接改色/下划线坑，且无 scheme 校验——`javascript:`/本地路径
+   混进交付 deck 是安全与观感双问题。检查器面已有：hlinkClick
+   r:id 解析已覆盖外部 rel，只缺生成面与外链 rel 目标类型校验）
+   验收：①`deck_lib.add_link(run, url)`（或等价形态）：只接受
+   http/https/mailto，其余 scheme 与空串报错且不写 XML；写后
+   run 保持主题色、`u="none"`，与普通文本同外观（同 v1.25.0
+   刻意选择）；②来源注场景实证：footer note 或正文 run 挂外链
+   的验证 deck，check_pptx PASS、链接汇总计数正确，LibreOffice
+   转 PDF 后 link annotation 的 URI 与传入一致、渲染目检无蓝字
+   下划线；③检查器补外链校验：r:id 指向 external rel 时 target
+   非 http/https/mailto → FAIL（反例），内部跳转既有判定不变；
+   ④不调用时两示例 slide XML 逐字节不变；⑤pitfalls §16 补外链
+   节，PowerPoint 实机点击未验边界照旧明说。
+
+3. **chart_page 数值格式与值轴界**（数据正确性缺口：数据标签与
+   刻度目前全是渲染器默认格式——百分比数据会显示 0.35 而非 35%，
+   大数无千分位/万单位，值轴上下界与主刻度单位全自动，柱状图
+   截断轴误导这类问题组件层无从控制。python-pptx 有
+   `data_labels.number_format`、`tick_labels.number_format`、
+   `value_axis.minimum_scale/maximum_scale/major_unit` API，
+   边界在格式串与渲染器解释是否一致，须实测）
+   验收：①`chart_page(..., value_format=None, axis_min=None,
+   axis_max=None, axis_major=None)`，全默认时两示例 slide+chart
+   XML 逐字节不变；②value_format 同时作用于数据标签与值轴刻度
+   （只改一处等于自相矛盾），`0%`/`#,##0`/`0.0,,"M"` 三种格式
+   各建验证页，LibreOffice 渲染目检标签与刻度格式一致、读回
+   XML number_format 一致；③axis_min≥axis_max、axis_major≤0
+   报错不建页；柱状图 axis_min>0 时检查器或组件给 WARN 级提示
+   （截断轴须是自觉选择，口径写入 design-spec）；④bar/line 两
+   kind 同样生效（bar 的值轴是横轴，目检确认）；⑤pytest 新增
+   守卫与读回用例全过。
+
+4. **check_pptx 文本对比度 WARN**（无障碍线续作：alt 已做，
+   对比度还没有。主题色板是固定的，但组件把文字压在卡面/深色页/
+   图片标题栏上，gray 小字压 card、accent 压 deep 这类组合的
+   对比度从没量过；外来 deck 更无从谈起。难点在背景判定——run
+   的实际底色可能是形状填充、页背景、母版背景或图片，判不准
+   就误报，宁漏报不误报同标题质量启发式口径）
+   验收：①先量三主题全部「组件实际用到的字色×底色」组合
+   （从 deck_lib 调用点枚举，不做色板全笛卡尔积），WCAG 相对
+   亮度对比度表写入 design-spec，低于 4.5:1（大字 ≥18pt 或
+   14pt 粗体低于 3:1）的组合逐个判定：改组件配色或书面豁免
+   理由，不许静默；②检查器只查能确定底色的情形（形状自身
+   实色填充、或无填充且页/母版背景为实色），图片上/渐变/透明
+   底一律跳过不猜；命中 WARN 报实测比值与页码，只 WARN 不
+   FAIL；③合成反例（浅灰小字压白底）命中、两示例 deck 零
+   新增 WARN（若命中先按①修组件再发布，不许为过检调阈值）；
+   ④pytest 对比度函数已知值用例（黑白=21:1、同色=1:1）+
+   端到端反例全过。
+
+5. **add_entrance 第二种 preset**（pitfalls §14 残余：只实测了
+   fade，fly/wipe/zoom 等 presetID/filter 对照未逐个验证，
+   API 对未知 kind 报错。演讲型 deck 只一种淡入够用但单调；
+   扩档纪律不变：一次只加一档、实测后才进 API，不凭 preset
+   表批量上。候选优先 appear（presetID=1，最简、无 filter）
+   或 fly-in（presetID=5，方向子型多、风险高）——先 spike
+   探针选一档，探针不过就换档并记录，不硬上）
+   验收：①探针 deck 单形状新 preset 点击触发，check_pptx
+   PASS，LibreOffice 往返 PPTX 后 presetID/presetClass/
+   nodeType/时长保留、spid 同步，结论与树形差异写入
+   pitfalls §14；②`add_entrance(kind=...)` 支持新档，三种
+   trigger 全通，fade 输出与 v1.23.0 逐字节不变；③检查器
+   补 presetID↔filter 配对校验（已知档配错 FAIL，反例；
+   未知 presetID 只验结构不判配对，外来 deck 不误杀）；
+   ④不调用动画时两示例 slide XML 逐字节不变，pytest 新增
+   用例全过；⑤PowerPoint 放映未验边界在 SKILL.md/pitfalls
+   照旧明说，不因多一档而升级证据口径。
 
 ## 已完成
 
