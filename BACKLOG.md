@@ -7,25 +7,7 @@
 
 ## 待办（按优先级排序）
 
-1. **check_pptx group 形状全覆盖**（v1.22.0 残余：group 内图片不查
-   质量；实查代码更广——`main()` 主循环只遍历顶层形状，越界/调色板/
-   图片完整性与质量/文本框/表格检查对 group 子形状全部盲视，只有
-   密度与 alt 覆盖走了 `_iter_shapes` 递归。外来 deck 几乎必带
-   group，盲区等于检查器对最常见输入打折。坑在坐标：group 子形状
-   的 left/top/width 是子坐标系值还是画布绝对值、group 缩放
-   （chExt≠ext）时显示尺寸怎么换算，须先实测再写，不许照
-   `_iter_shapes` 现注释的「已是画布绝对坐标」想当然）
-   验收：①先做坐标探针——构造 group 缩放 ≠1 的 deck（XML 层改
-   grpSpPr/xfrm 的 ext/chExt），实测 python-pptx 子形状坐标口径，
-   结论写入 pitfalls 新节；②主循环改递归遍历，group 内图片的
-   DPI/拉伸、文本溢出/字号/ea 字体、调色板外颜色、越界均能命中
-   并报页码+形状 id，合成反例各一（group 内低清图、group 内
-   <12pt 字、group 内色板外色）；③缩放 group 内图片的显示尺寸
-   按探针结论换算后判 DPI，探针 deck 本身作回归用例；④两示例
-   deck（无 group）check 输出与改前逐行一致、零新增 WARN；
-   ⑤pytest 新增用例全过，LibreOffice 目检探针 deck 与判定一致。
-
-2. **外部超链接 API**（v1.25.0 只做了内部跳转；阅读型 deck 的
+1. **外部超链接 API**（v1.25.0 只做了内部跳转；阅读型 deck 的
    数据出处、参考文献、产品链接目前只能裸贴 URL 文本。python-pptx
    `run.hyperlink.address` 能写外部链接，但会踩 v1.25.0 实测的
    链接改色/下划线坑，且无 scheme 校验——`javascript:`/本地路径
@@ -42,7 +24,7 @@
    ④不调用时两示例 slide XML 逐字节不变；⑤pitfalls §16 补外链
    节，PowerPoint 实机点击未验边界照旧明说。
 
-3. **chart_page 数值格式与值轴界**（数据正确性缺口：数据标签与
+2. **chart_page 数值格式与值轴界**（数据正确性缺口：数据标签与
    刻度目前全是渲染器默认格式——百分比数据会显示 0.35 而非 35%，
    大数无千分位/万单位，值轴上下界与主刻度单位全自动，柱状图
    截断轴误导这类问题组件层无从控制。python-pptx 有
@@ -60,7 +42,7 @@
    kind 同样生效（bar 的值轴是横轴，目检确认）；⑤pytest 新增
    守卫与读回用例全过。
 
-4. **check_pptx 文本对比度 WARN**（无障碍线续作：alt 已做，
+3. **check_pptx 文本对比度 WARN**（无障碍线续作：alt 已做，
    对比度还没有。主题色板是固定的，但组件把文字压在卡面/深色页/
    图片标题栏上，gray 小字压 card、accent 压 deep 这类组合的
    对比度从没量过；外来 deck 更无从谈起。难点在背景判定——run
@@ -78,7 +60,7 @@
    ④pytest 对比度函数已知值用例（黑白=21:1、同色=1:1）+
    端到端反例全过。
 
-5. **add_entrance 第二种 preset**（pitfalls §14 残余：只实测了
+4. **add_entrance 第二种 preset**（pitfalls §14 残余：只实测了
    fade，fly/wipe/zoom 等 presetID/filter 对照未逐个验证，
    API 对未知 kind 报错。演讲型 deck 只一种淡入够用但单调；
    扩档纪律不变：一次只加一档、实测后才进 API，不凭 preset
@@ -97,6 +79,18 @@
    照旧明说，不因多一档而升级证据口径。
 
 ## 已完成
+
+- v1.26.0 check_pptx group 形状全覆盖（坐标探针先行：子形状
+  left/width 是子坐标系值非画布坐标，未缩放时 chOff==off 掩盖之，
+  旧 _iter_shapes 注释写反；画布几何按 off+(child−chOff)×ext/chExt
+  仿射换算，flip/rot/嵌套复合，LO 渲染实测 pic 实显 4×1in 与换算
+  一致、字号不随 group 缩放；主循环递归展开，越界/图片 DPI·拉伸/
+  文本/表格/调色板对子形状同等检查并报页码+形状 id——调色板此前
+  已递归、原条目描述对它不成立，本轮只补 id；密度/关键页/标题/
+  timing spTgt 走同一变换；合成反例五类+缩放探针回归，两示例
+  check 输出与改前逐行一致零 WARN，pytest 89→92，见 pitfalls §17；
+  flip/rot 未渲染实测、PowerPoint 实机未验）
+
 
 - v1.25.0 目录页内部跳转链接（toc targets 三形态 slide 对象/1 起
   页序号/None，标题 run 挂 a:hlinkClick ppaction://hlinksldjump +

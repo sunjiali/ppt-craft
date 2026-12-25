@@ -241,6 +241,35 @@
   PowerPoint 面按 rPr 显式格式渲染（primary 色、u=none）是
   规范推断，未实机确认。
 
+## 17. group 子形状坐标是子坐标系值，不是画布坐标（v1.26.0 探针实测）
+
+- **探针**：pic（1,1,2×2in）+ 文本框（4,1,3×1in）成组后，XML 层只改
+  `grpSpPr/a:xfrm` 的 `ext`（cx×2、cy×0.5，`chExt` 不动）造缩放
+  group。python-pptx 读回的子形状 `left/top/width/height` **原样
+  不变**——它们是子坐标系（chOff/chExt 空间）的值，不是画布绝对
+  坐标。旧 `_iter_shapes` 注释写「已是画布绝对坐标」是错的：group
+  未缩放且 chOff==off 时两者恰好相等，把这件事掩盖了。
+- **换算公式**（LibreOffice 渲染实测吻合：pic 实显 x∈[1,5]in、
+  y∈[1,2]in 即 4×1in，文本框中心落在 10in）：
+  `x_canvas = off_x + (x_child − chOff_x) × ext_cx / chExt_cx`，y 同理；
+  `flipH/flipV` 在 ext 矩形内镜像，`rot` 绕 ext 矩形中心顺时针旋转，
+  嵌套 group 逐层复合。check_pptx 用仿射变换实现
+  （`_iter_shapes_transformed`），包围盒取四角变换的 min/max，
+  图片显示宽高取形状宽高乘变换列范数（旋转不改变实际显示尺寸）。
+- **字号不随 group 缩放**（LO 实测：0.5× 纵向缩放下 8pt run 渲染
+  高度不变，框变矮、字不变）。所以字号下限按名义字号判、文本溢出
+  按换算后的显示框判，两者口径不同，别混。
+- 检查器面（v1.26.0）：主循环递归展开 group，越界/图片完整性与
+  DPI·拉伸/文本（残留、ea、字号、溢出）/表格/调色板对子形状与
+  顶层同等生效，报告带页码+形状 id；密度占用、关键页/标题判定、
+  timing 的 spTgt 指向也走同一变换。注：调色板检查此前已递归
+  （`collect_colors`），BACKLOG 原描述「全部盲视」对它不成立，
+  本轮只给它补了形状 id。形状自身 `rot` 仍不计入包围盒（与顶层
+  形状既有口径一致）；group 自身填充不查（只查叶子形状）。
+- 验证边界：坐标换算经 LibreOffice 渲染实测（缩放/未缩放两件）；
+  flip/rot 分支按 ECMA-376 语义实现、pytest 只覆盖缩放与嵌套，
+  PowerPoint 实机未验（本机无 PowerPoint，证据等级同 §14/§16）。
+
 ## 来源
 
 - a:ea 东亚字体节点与顺序、16:9 三套等价尺寸（Inches 13.333×7.5 / 960×540pt /

@@ -1,5 +1,47 @@
 # Changelog
 
+## v1.26.0 — 2026-12-25
+
+`check_pptx` group-shape coverage (BACKLOG item 1): the main loop now
+recurses into groups, so bounds, picture integrity/quality, text
+(residue / a:ea / font floor / overflow), and table checks apply to
+group children exactly as to top-level shapes, reporting page +
+shape id. Density occupancy, key-page/title detection, and timing
+`spTgt` resolution use the same geometry.
+
+- Coordinate probe first, as the item required: grouping a picture
+  (1,1, 2×2in) and a textbox (4,1, 3×1in), then doubling/halving
+  only `grpSpPr/a:xfrm` ext in XML (chExt untouched), python-pptx
+  still reports the children's original left/top/width/height —
+  they are child-coordinate-space (chOff/chExt) values, not canvas
+  coordinates. The old `_iter_shapes` comment claiming canvas
+  coordinates was wrong; unscaled groups (chOff==off) mask it.
+  Canvas geometry is `off + (child − chOff) × ext/chExt`, with
+  flipH/flipV mirroring inside the ext rect, rot about the ext
+  centre, nested groups composing — implemented as an affine
+  transform (`_iter_shapes_transformed`); bounding boxes from
+  transformed corners, picture display size from column norms.
+- LibreOffice render confirms the formula: the probe picture
+  renders 4×1in at x∈[1,5]in (checker: DPI 25 + 300% stretch,
+  where child-coordinate math would have said DPI 50, no stretch),
+  textbox centre lands at 10in. Font size does **not** scale with
+  the group (8pt run renders same height at 0.5× vertical scale),
+  so the font floor judges nominal size while overflow judges the
+  transformed display box. Recorded in pitfalls §17.
+- Correction to the BACKLOG premise: palette checking already
+  recursed (`collect_colors`); this round only adds the shape id
+  to its warning. Group's own fill and a shape's own `rot` remain
+  unchecked, consistent with prior top-level behaviour.
+- Counterexamples in pytest: grouped low-res picture (DPI WARN),
+  grouped 8pt text (FAIL), grouped off-palette fill (WARN),
+  out-of-bounds grouped shape (FAIL), grouped table 8pt cell
+  (FAIL), scaled-group picture judged at converted display size;
+  transform unit test covers scaling + nesting. Both example
+  decks (no groups) produce byte-identical checker output to
+  v1.25.1, zero WARN; regenerated examples PASS. pytest 89→92.
+  flip/rot branches follow ECMA-376 semantics but are not
+  render-verified; PowerPoint not available on this machine.
+
 ## v1.25.1 — 2026-12-24
 
 Research round (docs only, no code change): the BACKLOG queue was

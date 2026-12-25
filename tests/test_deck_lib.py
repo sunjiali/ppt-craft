@@ -1441,3 +1441,142 @@ def test_theme_hlink_colors_in_palette():
                     if p.content_type.endswith("theme+xml"))
         assert re.findall(
             r"<a:(?:hlink|folHlink)><a:srgbClr val=\"(\w+)\"", blob) == expect
+
+
+# ---------- check_pptx group 子形状全覆盖（v1.26.0） ----------
+
+def _scale_group(grp, fx, fy):
+    """XML 层改 grpSpPr/xfrm 的 ext（chExt 不动），造缩放 group。"""
+    xfrm = grp._element.find(qn("p:grpSpPr")).find(qn("a:xfrm"))
+    ext = xfrm.find(qn("a:ext"))
+    ext.set("cx", str(int(int(ext.get("cx")) * fx)))
+    ext.set("cy", str(int(int(ext.get("cy")) * fy)))
+
+
+def test_group_child_geometry_transform():
+    """坐标探针口径：子形状 left/width 是子坐标系值，画布几何须按
+    off/ext/chOff/chExt 换算。2×/0.5× 缩放下 pic 子坐标 1,1,2×2in，
+    画布包围盒应为 (1,1)-(5,2)in、显示 4×1in；嵌套 group 逐层复合。"""
+    from pptx.util import Inches as _In, Pt as _Pt
+    chk = _load_checker()
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    pic = s.shapes.add_picture(_make_img_inmem(), _In(1), _In(1),
+                               _In(2), _In(2))
+    tb = s.shapes.add_textbox(_In(4), _In(1), _In(3), _In(1))
+    run = tb.text_frame.paragraphs[0].add_run()
+    run.text = "probe"
+    run.font.size = _Pt(18)
+    grp = s.shapes.add_group_shape([pic, tb])
+    _scale_group(grp, 2, 0.5)
+    # python-pptx 读回的子坐标不变（这正是旧盲区的根源）
+    assert pic.width == _In(2) and tb.left == _In(4)
+    geom = {sh.shape_id: (bbox, dw, dh)
+            for sh, bbox, dw, dh in chk._iter_shapes_transformed(s.shapes)}
+    bbox, dw, dh = geom[pic.shape_id]
+    assert bbox == pytest.approx(
+        (_In(1), _In(1), _In(5), _In(2)), abs=2)
+    assert (dw, dh) == pytest.approx((_In(4), _In(1)), abs=2)
+    bbox, dw, dh = geom[tb.shape_id]
+    assert bbox == pytest.approx(
+        (_In(7), _In(1), _In(13), _In(1.5)), abs=2)
+    # 嵌套：外层再套一层并 0.5× 缩放，pic 显示宽回到 2in
+    outer = s.shapes.add_group_shape([grp])
+    _scale_group(outer, 0.5, 1)
+    geom = {sh.shape_id: (bbox, dw, dh)
+            for sh, bbox, dw, dh in chk._iter_shapes_transformed(s.shapes)}
+    assert geom[pic.shape_id][1] == pytest.approx(_In(2), abs=2)
+
+
+def _make_img_inmem():
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (100, 100), (200, 30, 30)).save(buf, "PNG")
+    buf.seek(0)
+    return buf
+
+
+def test_checker_group_children_end_to_end(tmp_path):
+    """合成反例各一：group 内低清图（DPI WARN）、<12pt 字（FAIL）、
+    色板外色（WARN）、越界子形状（FAIL）、表格内小字（FAIL），
+    均报页码+形状 id；缩放 group 内图片按换算显示尺寸判
+    （100×100 显示 4×1in → DPI 25 + 拉伸 300%，子坐标口径会报
+    DPI 50 且漏拉伸）。"""
+    from pptx.util import Inches as _In, Pt as _Pt
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    prs = dl.new_deck()
+    # p1：未缩放 group 四反例
+    s1 = dl.blank(prs)
+    pic = s1.shapes.add_picture(_make_img(tmp_path, "g-low.png", 200, 150),
+                                _In(0.67), _In(0.5), _In(4), _In(3))
+    tb = s1.shapes.add_textbox(_In(5), _In(0.5), _In(3), _In(1))
+    run = tb.text_frame.paragraphs[0].add_run()
+    run.text = "group内小字"
+    run.font.size = _Pt(8)
+    dl.set_font(run, size=8)
+    rect = s1.shapes.add_shape(MSO_SHAPE.RECTANGLE,
+                               _In(5), _In(2), _In(2), _In(1))
+    rect.fill.solid()
+    rect.fill.fore_color.rgb = RGBColor(0xFF, 0x00, 0xFF)
+    rect.line.fill.background()
+    oob = s1.shapes.add_shape(MSO_SHAPE.RECTANGLE,
+                              _In(12.5), _In(4), _In(2), _In(1))
+    oob.fill.solid()
+    oob.fill.fore_color.rgb = RGBColor(0x1B, 0x2A, 0x4A)
+    oob.line.fill.background()
+    s1.shapes.add_group_shape([pic, tb, rect, oob])
+    dl.add_notes(s1, "group 反例页。\n时长提示：验证页。")
+    # p2：缩放 group（探针 deck 同构）+ group 内表格小字
+    s2 = dl.blank(prs)
+    pic2 = s2.shapes.add_picture(_make_img(tmp_path, "g-probe.png", 100, 100),
+                                 _In(1), _In(1), _In(2), _In(2))
+    tb2 = s2.shapes.add_textbox(_In(4), _In(1), _In(3), _In(1))
+    run2 = tb2.text_frame.paragraphs[0].add_run()
+    run2.text = "缩放组"
+    dl.set_font(run2, size=18)
+    grp2 = s2.shapes.add_group_shape([pic2, tb2])
+    _scale_group(grp2, 2, 0.5)
+    tbl_shape = s2.shapes.add_table(1, 1, _In(1), _In(4),
+                                    _In(3), _In(0.6)).table
+    cell_run = tbl_shape.cell(0, 0).text_frame.paragraphs[0].add_run()
+    cell_run.text = "表格小字"
+    dl.set_font(cell_run, size=8)
+    anchor = s2.shapes.add_shape(MSO_SHAPE.RECTANGLE,
+                                 _In(5), _In(4), _In(1), _In(0.6))
+    anchor.fill.solid()
+    anchor.fill.fore_color.rgb = RGBColor(0x1B, 0x2A, 0x4A)
+    anchor.line.fill.background()
+    # add_table 返回 GraphicFrame，取它本身进 group
+    tbl_frame = [sh for sh in s2.shapes if sh.has_table][0]
+    s2.shapes.add_group_shape([tbl_frame, anchor])
+    dl.add_notes(s2, "缩放 group 与表格页。\n时长提示：验证页。")
+    p = str(tmp_path / "group-check.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 1, r.stdout          # 字号/越界 FAIL 阻断
+    assert f"p1: 图片有效 DPI 50" in r.stdout
+    assert f"(id {pic.shape_id})" in r.stdout or \
+        f"（id {pic.shape_id}）" in r.stdout
+    assert f"p1: 字号 8pt 低于下限 12pt（id {tb.shape_id}）" in r.stdout
+    assert f"p1: 调色板外颜色 #FF00FF（填充，id {rect.shape_id}）" in r.stdout
+    assert f"p1: 形状越界 ({oob.shape_id})" in r.stdout
+    assert "p2: 图片有效 DPI 25" in r.stdout
+    assert "显示于 4.00×1.00in" in r.stdout
+    assert "p2: 图片疑似非等比拉伸" in r.stdout
+    assert "偏差 300.0%" in r.stdout
+    assert f"p2: 字号 8pt 低于下限 12pt·表格（id {tbl_frame.shape_id}）" \
+        in r.stdout
+
+
+def test_checker_examples_no_group_regression():
+    """两示例 deck（无 group）check 输出零 WARN 不变（基线见 v1.25.1）。"""
+    ex_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "..", "examples")
+    for name in ("server-hardware-intro.pptx", "ai-tools-selection.pptx"):
+        r = _run_checker(os.path.join(ex_dir, name))
+        assert r.returncode == 0, r.stdout
+        assert "WARN" not in r.stdout and "FAIL" not in r.stdout, \
+            (name, r.stdout)
+        assert "结果: PASS" in r.stdout

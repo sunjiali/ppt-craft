@@ -7,6 +7,10 @@ preset/dur/nodeType 枚举与触发档组合，非法 FAIL）/ 备注覆盖（v1
 alt 覆盖（v1.24.0：图片+图表 cNvPr/@descr 只统计不报警）/
 链接（v1.25.0：a:hlinkClick 的 r:id 须能解析、内部跳转须指向 slide part，
 悬空/action 非法 FAIL）/
+group 子形状全覆盖（v1.26.0：主循环递归展开 group，越界/调色板/图片/
+文本/表格检查对子形状同样生效；子形状坐标是子坐标系值，须按 grpSpPr
+xfrm 的 off/ext/chOff/chExt 换算到画布，缩放 group 内图片按换算后
+显示尺寸判 DPI，见 pitfalls §17）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
 页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
@@ -66,11 +70,100 @@ def has_cjk(t):
     return any('一' <= c <= '鿿' for c in t)
 
 
-def est_overflow(shape):
-    """返回估算溢出说明或 None。"""
+# ---------- group 子形状坐标变换（v1.26.0，探针结论见 pitfalls §17） ----------
+# python-pptx 返回的 group 子形状 left/top/width/height 是子坐标系
+# （chOff/chExt 空间）的值，不是画布绝对坐标；group 未缩放且
+# chOff==off 时两者恰好相等，掩盖了这一点。画布坐标换算：
+#   x_canvas = off_x + (x_child - chOff_x) * ext_cx / chExt_cx
+# flipH/flipV 在 ext 矩形内镜像，rot 绕 ext 矩形中心旋转（顺时针，
+# 单位 60000 分之一度）。嵌套 group 逐层复合。用仿射变换
+# (a, b, c, d, e, f)：X = a*x + b*y + e，Y = c*x + d*y + f（EMU）。
+
+_IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def _compose(outer, inner):
+    """outer ∘ inner：先 inner 后 outer。"""
+    a1, b1, c1, d1, e1, f1 = outer
+    a2, b2, c2, d2, e2, f2 = inner
+    return (a1 * a2 + b1 * c2, a1 * b2 + b1 * d2,
+            c1 * a2 + d1 * c2, c1 * b2 + d1 * d2,
+            a1 * e2 + b1 * f2 + e1, c1 * e2 + d1 * f2 + f1)
+
+
+def _group_child_transform(shape):
+    """group 形状子坐标系 → 父坐标系的仿射变换。xfrm 缺失/异常时退回
+    恒等变换（宁可按子坐标查，也不让检查器崩在外来 deck 上）。"""
+    try:
+        xfrm = shape._element.find(qn("p:grpSpPr")).find(qn("a:xfrm"))
+        off, ext = xfrm.find(qn("a:off")), xfrm.find(qn("a:ext"))
+        choff, chext = xfrm.find(qn("a:chOff")), xfrm.find(qn("a:chExt"))
+        off_x, off_y = int(off.get("x")), int(off.get("y"))
+        ext_cx, ext_cy = int(ext.get("cx")), int(ext.get("cy"))
+        ch_x, ch_y = int(choff.get("x")), int(choff.get("y"))
+        ch_cx, ch_cy = int(chext.get("cx")), int(chext.get("cy"))
+    except Exception:
+        return _IDENTITY
+    sx = ext_cx / ch_cx if ch_cx else 1.0
+    sy = ext_cy / ch_cy if ch_cy else 1.0
+    flip_h = xfrm.get("flipH") in ("1", "true")
+    flip_v = xfrm.get("flipV") in ("1", "true")
+    a = -sx if flip_h else sx
+    d = -sy if flip_v else sy
+    e = off_x + (ext_cx + ch_x * sx if flip_h else -ch_x * sx)
+    f = off_y + (ext_cy + ch_y * sy if flip_v else -ch_y * sy)
+    local = (a, 0.0, 0.0, d, float(e), float(f))
+    rot = xfrm.get("rot")
+    if rot:
+        theta = math.radians(int(rot) / 60000.0)
+        cos_t, sin_t = math.cos(theta), math.sin(theta)
+        cx, cy = off_x + ext_cx / 2, off_y + ext_cy / 2
+        # 绕 ext 中心顺时针旋转（y 向下坐标系里 [cos -sin; sin cos] 即顺时针）
+        rot_t = (cos_t, -sin_t, sin_t, cos_t,
+                 cx - cos_t * cx + sin_t * cy,
+                 cy - sin_t * cx - cos_t * cy)
+        local = _compose(rot_t, local)
+    return local
+
+
+def _iter_shapes_transformed(shapes, transform=_IDENTITY):
+    """递归展开 group，逐个产出叶子形状的画布几何：
+    (shape, (left, top, right, bottom) 画布包围盒 EMU 或 None,
+     显示宽 EMU 或 None, 显示高 EMU 或 None)。
+    包围盒由四角变换后取 min/max（翻转/旋转都成立）；显示宽高是
+    形状自身宽高乘变换的列范数（旋转不改变图片的实际显示尺寸，
+    DPI/拉伸按它判）。形状自身 rot 不计入包围盒（与顶层形状既有
+    口径一致）。"""
+    for sh in shapes:
+        if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _iter_shapes_transformed(
+                sh.shapes, _compose(transform, _group_child_transform(sh)))
+            continue
+        bbox = disp_w = disp_h = None
+        try:
+            if None not in (sh.left, sh.top, sh.width, sh.height):
+                a, b, c, d, e, f = transform
+                corners = [(a * x + b * y + e, c * x + d * y + f)
+                           for x in (sh.left, sh.left + sh.width)
+                           for y in (sh.top, sh.top + sh.height)]
+                bbox = (min(p[0] for p in corners), min(p[1] for p in corners),
+                        max(p[0] for p in corners), max(p[1] for p in corners))
+                disp_w = sh.width * math.hypot(a, c)
+                disp_h = sh.height * math.hypot(b, d)
+        except Exception:
+            pass
+        yield sh, bbox, disp_w, disp_h
+
+
+def est_overflow(shape, disp_w_in=None, disp_h_in=None):
+    """返回估算溢出说明或 None。disp_w_in/disp_h_in 为 group 换算后的
+    显示尺寸（v1.26.0）：字号不随 group 缩放（LO 实测，见 pitfalls
+    §17），框的显示尺寸变了、字没变，溢出须按显示框判。"""
     tf = shape.text_frame
-    w_in = shape.width / 914400 - 0.2   # 扣内边距
-    h_in = shape.height / 914400 - 0.1
+    w_in = (disp_w_in if disp_w_in is not None
+            else shape.width / 914400) - 0.2   # 扣内边距
+    h_in = (disp_h_in if disp_h_in is not None
+            else shape.height / 914400) - 0.1
     if w_in <= 0 or h_in <= 0:
         return None
     total_h = 0.0
@@ -114,12 +207,12 @@ def check_text_frame(tf, page, fails, warns, where=""):
         for r in p.runs:
             low = r.text.lower()
             if any(k in low for k in RESIDUE):
-                fails.append(f"p{page}: 占位符残留「{r.text[:30]}」")
+                fails.append(f"p{page}: 占位符残留{where}「{r.text[:30]}」")
             if has_cjk(r.text):
                 rPr = r._r.find(qn("a:rPr"))
                 ea = rPr.find(qn("a:ea")) if rPr is not None else None
                 if ea is None or not ea.get("typeface"):
-                    warns.append(f"p{page}: 中文 run 未设 a:ea 东亚字体「{r.text[:12]}」")
+                    warns.append(f"p{page}: 中文 run 未设 a:ea 东亚字体{where}「{r.text[:12]}」")
             if r.font.size is not None:
                 sz = r.font.size.pt
                 sizes.append(sz)
@@ -138,7 +231,8 @@ def collect_colors(shape, page, warns, seen, palette_hex):
     def note(hexv, what):
         if hexv and hexv not in palette_hex and (page, hexv) not in seen:
             seen.add((page, hexv))
-            warns.append(f"p{page}: 调色板外颜色 #{hexv}（{what}）")
+            warns.append(f"p{page}: 调色板外颜色 #{hexv}（{what}，"
+                         f"id {shape.shape_id}）")
 
     if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
         for sub in shape.shapes:
@@ -214,9 +308,13 @@ def picture_quality_issues(px_w, px_h, crop_l, crop_r, crop_t, crop_b,
     return issues
 
 
-def check_picture(shape, page, fails, warns=None):
+def check_picture(shape, page, fails, warns=None,
+                  disp_w_in=None, disp_h_in=None):
     """图片形状：blob 空/解码失败 → FAIL；图片占位符未填充 → FAIL；
-    有效 DPI <100 / 宽高比偏差 >2% → WARN（v1.22.0，warns 为空时不查质量）。"""
+    有效 DPI <100 / 宽高比偏差 >2% → WARN（v1.22.0，warns 为空时不查质量）。
+    disp_w_in/disp_h_in 为 group 换算后的显示尺寸（v1.26.0）：缩放
+    group 内图片的 width/height 是子坐标系值，按它判 DPI 会系统性
+    错判（探针：2×/0.5× 缩放下真实显示 4×1in、子坐标报 2×2in）。"""
     if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
         try:
             blob = shape.image.blob
@@ -233,12 +331,16 @@ def check_picture(shape, page, fails, warns=None):
         except Exception as e:
             fails.append(f"p{page}: 图片已损坏，解码失败（id {shape.shape_id}）: {e}")
             return
-        if warns is not None and shape.width and shape.height:
+        w_in = disp_w_in if disp_w_in is not None else \
+            (shape.width / 914400 if shape.width else None)
+        h_in = disp_h_in if disp_h_in is not None else \
+            (shape.height / 914400 if shape.height else None)
+        if warns is not None and w_in and h_in:
             for issue in picture_quality_issues(
                     px_w, px_h,
                     shape.crop_left or 0, shape.crop_right or 0,
                     shape.crop_top or 0, shape.crop_bottom or 0,
-                    shape.width / 914400, shape.height / 914400):
+                    w_in, h_in):
                 warns.append(f"p{page}: {issue}（id {shape.shape_id}）")
     elif shape.shape_type == MSO_SHAPE_TYPE.PLACEHOLDER:
         ph = shape._element.find(qn("p:nvPr"))
@@ -344,6 +446,7 @@ def check_timing(slide, page, fails):
         fails.append(f"p{page}: p:timing 应有恰好 1 个 p:tnLst，实际 {len(tn_lsts)}")
         return 0
     shape_ids = {sh.shape_id for sh in slide.shapes}
+    shape_ids |= {sh.shape_id for sh in _iter_shapes(slide.shapes)}
     seen_ids, effects = set(), 0
     for ctn in timing.iter(qn("p:cTn")):
         cid = ctn.get("id")
@@ -450,25 +553,31 @@ def check_links(slide, page, fails):
     return total, jumps
 
 
-def find_content_title(slide):
-    """找内容页标题：顶部带（top ≤0.85"）、靠左（left ≤2.2"）、最大字号 ≥28pt
-    的文本框里最靠上的一个；无则返回 None。正好覆盖 header() 的锁定位置，
-    又避开封面（top 2.3"）、章节页与大数字页（top ≥1.5"）的大字元素。"""
+def _find_content_title_geom(slide):
+    """find_content_title 的几何版：返回 (shape, 显示宽 in) 或 (None, None)。
+    位置/宽度按 group 换算后的画布几何判（v1.26.0），标题在 group 里
+    也能找到。"""
     cands = []
-    for shape in slide.shapes:
-        if not getattr(shape, "has_text_frame", False):
+    for shape, bbox, disp_w, _disp_h in _iter_shapes_transformed(slide.shapes):
+        if not getattr(shape, "has_text_frame", False) or bbox is None:
             continue
-        if shape.top is None or shape.left is None:
-            continue
-        if shape.top > int(0.85 * 914400) or shape.left > int(2.2 * 914400):
+        if bbox[1] > 0.85 * 914400 or bbox[0] > 2.2 * 914400:
             continue
         sizes = [r.font.size.pt for p in shape.text_frame.paragraphs
                  for r in p.runs if r.font.size]
         if sizes and max(sizes) >= 28:
-            cands.append(shape)
+            cands.append((bbox[1], shape, disp_w))
     if not cands:
-        return None
-    return min(cands, key=lambda sh: sh.top)
+        return None, None
+    _top, shape, disp_w = min(cands, key=lambda c: c[0])
+    return shape, (disp_w / 914400 if disp_w else None)
+
+
+def find_content_title(slide):
+    """找内容页标题：顶部带（top ≤0.85"）、靠左（left ≤2.2"）、最大字号 ≥28pt
+    的文本框里最靠上的一个；无则返回 None。正好覆盖 header() 的锁定位置，
+    又避开封面（top 2.3"）、章节页与大数字页（top ≥1.5"）的大字元素。"""
+    return _find_content_title_geom(slide)[0]
 
 
 def check_title_lines(slide, page, warns):
@@ -479,10 +588,11 @@ def check_title_lines(slide, page, warns):
     （CJK 全宽、拉丁 0.55 倍字号宽）。只 WARN 不 FAIL：标题长短最终是
     内容判断，机器只负责把可疑的挑出来。
     """
-    shape = find_content_title(slide)
+    shape, disp_w_in = _find_content_title_geom(slide)
     if shape is None:
         return
-    w_in = shape.width / 914400 - 0.2
+    w_in = (disp_w_in if disp_w_in is not None
+            else shape.width / 914400) - 0.2
     if w_in <= 0:
         return
     lines = 0
@@ -603,12 +713,12 @@ def union_area(rects):
 
 
 def _iter_shapes(shapes):
-    """递归展开 group 形状（python-pptx 返回的子形状坐标已是画布绝对坐标）。"""
-    for sh in shapes:
-        if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
-            yield from _iter_shapes(sh.shapes)
-        else:
-            yield sh
+    """递归展开 group 形状，只产出叶子形状。注意：子形状的
+    left/top/width/height 是子坐标系值、不是画布绝对坐标（v1.26.0
+    探针实测，旧注释写反了，见 pitfalls §17）；需要画布几何时用
+    _iter_shapes_transformed。"""
+    for sh, _bbox, _w, _h in _iter_shapes_transformed(shapes):
+        yield sh
 
 
 def is_key_page(slide):
@@ -621,14 +731,14 @@ def is_key_page(slide):
     避免左右版式分类不一致。只影响阈值（60% vs 85%），不影响 FAIL。"""
     has_title = False
     max_size = 0.0
-    for sh in slide.shapes:
+    for sh, bbox, _w, _h in _iter_shapes_transformed(slide.shapes):
         if not getattr(sh, "has_text_frame", False):
             continue
         sizes = [r.font.size.pt for p in sh.text_frame.paragraphs
                  for r in p.runs if r.font.size]
         if sizes:
             max_size = max(max_size, max(sizes))
-        if sh.top is not None and sh.top <= int(0.85 * 914400):
+        if bbox is not None and bbox[1] <= 0.85 * 914400:
             if sizes and max(sizes) >= 28:
                 has_title = True
     return (not has_title) or max_size >= KEY_BIG_RUN_PT
@@ -650,12 +760,11 @@ def slide_occupancy(slide, slide_w_in=13.333, slide_h_in=7.5):
     x0, y0, x1, y1 = CONTENT_BAND
     slide_area = slide_w_in * slide_h_in
     rects = []
-    for sh in _iter_shapes(slide.shapes):
-        try:
-            l, t = sh.left / 914400, sh.top / 914400
-            w, h = sh.width / 914400, sh.height / 914400
-        except Exception:
+    for _sh, bbox, _dw, _dh in _iter_shapes_transformed(slide.shapes):
+        if bbox is None:
             continue
+        l, t = bbox[0] / 914400, bbox[1] / 914400
+        w, h = (bbox[2] - bbox[0]) / 914400, (bbox[3] - bbox[1]) / 914400
         if w <= 0 or h <= 0:
             continue
         if w * h >= BG_MIN_FRACTION * slide_area:
@@ -773,30 +882,36 @@ def main():
         check_title_lines(slide, i, warns)
         check_title_quality(slide, i, warns)
         occ_summary.append(check_density(slide, i, warns, slide_w_in, slide_h_in))
-        for shape in slide.shapes:
+        # v1.26.0：递归展开 group，子形状与顶层形状同等检查；
+        # 越界/图片/溢出按换算后的画布几何判（见 pitfalls §17）
+        for shape, bbox, disp_w, disp_h in \
+                _iter_shapes_transformed(slide.shapes):
+            where = f"（id {shape.shape_id}）"
             # 越界
-            try:
-                if shape.left is not None and shape.width is not None:
-                    if shape.left < -20000 or shape.top < -20000 or \
-                       shape.left + shape.width > prs.slide_width + 20000 or \
-                       shape.top + shape.height > prs.slide_height + 20000:
-                        fails.append(f"p{i}: 形状越界 ({shape.shape_id})")
-            except Exception:
-                pass
+            if bbox is not None:
+                if bbox[0] < -20000 or bbox[1] < -20000 or \
+                   bbox[2] > prs.slide_width + 20000 or \
+                   bbox[3] > prs.slide_height + 20000:
+                    fails.append(f"p{i}: 形状越界 ({shape.shape_id})")
             if palette_hex is not None:
                 collect_colors(shape, i, warns, color_seen, palette_hex)
-            check_picture(shape, i, fails, warns)
+            check_picture(shape, i, fails, warns,
+                          disp_w / 914400 if disp_w else None,
+                          disp_h / 914400 if disp_h else None)
             if getattr(shape, "has_table", False) and shape.has_table:
                 for row in shape.table.rows:
                     for cell in row.cells:
-                        check_text_frame(cell.text_frame, i, fails, warns, where="·表格")
+                        check_text_frame(cell.text_frame, i, fails, warns,
+                                         where=f"·表格{where}")
                 continue
             if not shape.has_text_frame:
                 continue
-            check_text_frame(shape.text_frame, i, fails, warns)
-            ov = est_overflow(shape)
+            check_text_frame(shape.text_frame, i, fails, warns, where=where)
+            ov = est_overflow(shape,
+                              disp_w / 914400 if disp_w else None,
+                              disp_h / 914400 if disp_h else None)
             if ov:
-                warns.append(f"p{i}: 疑似文本溢出 — {ov}")
+                warns.append(f"p{i}: 疑似文本溢出{where} — {ov}")
 
     # 备注覆盖（v1.7.0）：只统计不阻断——未覆盖给 WARN，覆盖率单独打印一行。
     notes_covered = sum(

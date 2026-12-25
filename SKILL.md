@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.25.1
+version: 1.26.0
 license: MIT
 ---
 
@@ -142,7 +142,10 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    descr 不算覆盖，见 pitfalls §15）、链接（v1.25.0：`a:hlinkClick`
    的 r:id 悬空、内部跳转缺 r:id 或目标非 slide part、action 非
    ppaction:// 形式均 FAIL；有链接时汇总打印一行，见 pitfalls §16）、
-   标题行数（内容页标题估算
+   group 子形状（v1.26.0：主循环递归展开 group，越界/调色板/图片/
+   文本/表格检查对子形状同等生效，报告带页码+形状 id；子形状坐标是
+   子坐标系值，须按 grpSpPr xfrm 换算到画布，缩放 group 内图片按
+   换算显示尺寸判 DPI，见 pitfalls §17）、标题行数（内容页标题估算
    >2 行 WARN——action title 上限两行，见 design-spec 可检查化口径）、
    标题质量（内容页标题有效字数 ≤6 字 →「标题过短」WARN，既无动词性词
    又无量化数字 →「缺少动词/量化数字」WARN；结构页标题「目录/大纲/议程/
@@ -190,11 +193,12 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/design-research.md` — 优质 PPT 调研（Duarte / Presentation Zen / Airbnb 与 Sequoia / 咨询风 / 2026 趋势 / 苹果 keynote）：每条「原则 → 改法 → 来源」，v1.9.0 起的设计系统升级依据
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真、
   动画 timing 结论与进入动画 API 边界（§14，spike 在 `prototypes/animation-timing/`）、
-  alt descr 文件名默认（§15）、目录内部跳转 XML 与链接色（§16）等
+  alt descr 文件名默认（§15）、目录内部跳转 XML 与链接色（§16）、
+  group 子形状坐标换算（§17）等
 - `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场、图标形状库、fade 进入动画、目录内部跳转与 move_slide）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫、with/after 触发档与非法组合反例、图表 kind bar/line 顺序与样式、图片有效 DPI/拉伸三例与阈值、alt 写入与覆盖行、目录内部跳转三形态/守卫/检查器反例/主题链接色）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫、with/after 触发档与非法组合反例、图表 kind bar/line 顺序与样式、图片有效 DPI/拉伸三例与阈值、alt 写入与覆盖行、目录内部跳转三形态/守卫/检查器反例/主题链接色、group 子形状坐标变换/检查器反例）
