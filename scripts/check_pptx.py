@@ -5,8 +5,9 @@
 动画 timing 结构（v1.19.0：有 p:timing 时验位置序、cTn id 唯一、spTgt 指向、
 preset/dur/nodeType 枚举与触发档组合，非法 FAIL）/ 备注覆盖（v1.7.0）/
 alt 覆盖（v1.24.0：图片+图表 cNvPr/@descr 只统计不报警）/
-链接（v1.25.0：a:hlinkClick 的 r:id 须能解析、内部跳转须指向 slide part，
-悬空/action 非法 FAIL）/
+链接（v1.25.0 内部跳转 + v1.27.0 外部链接：a:hlinkClick 的 r:id 须能解析、
+内部跳转须指向 slide part、外部 target 只许 http/https/mailto，
+悬空/action 非法/死链接 FAIL）/
 group 子形状全覆盖（v1.26.0：主循环递归展开 group，越界/调色板/图片/
 文本/表格检查对子形状同样生效；子形状坐标是子坐标系值，须按 grpSpPr
 xfrm 的 off/ext/chOff/chExt 换算到画布，缩放 group 内图片按换算后
@@ -509,12 +510,16 @@ def check_timing(slide, page, fails):
     return effects
 
 
-# 链接（v1.25.0）：a:hlinkClick 挂在 run 的 rPr 或形状 cNvPr 下。
-# 内部跳转 = action="ppaction://hlinksldjump" + r:id 指向目标 slide
-# part 的 rel；外部链接 = 无 action（或 action 缺省）+ r:id 指向
-# external rel。只验结构可解析性，不验目标页内容对不对（那是作者的事）。
+# 链接（v1.25.0 内部跳转 + v1.27.0 外部链接）：a:hlinkClick 挂在 run 的
+# rPr 或形状 cNvPr 下。内部跳转 = action="ppaction://hlinksldjump" +
+# r:id 指向目标 slide part 的 rel；外部链接 = 无 action + r:id 指向
+# external rel，target 只许 http/https/mailto（javascript:/file:/本地
+# 路径混进交付 deck 是安全与观感双问题，生成面 add_link 已拦，检查器
+# 对外来 deck 同样 FAIL）。只验结构可解析性，不验目标页/URL 内容对不对
+# （那是作者的事）。
 _SLIDE_CONTENT_TYPE = \
     "application/vnd.openxmlformats-officedocument.presentationml.slide+xml"
+_LINK_SCHEMES = ("http", "https", "mailto")
 
 
 def check_links(slide, page, fails):
@@ -522,10 +527,12 @@ def check_links(slide, page, fails):
     （悬空 → FAIL，PowerPoint 点了没反应或判损坏）；action 若有须是
     ppaction:// 形式（其它写法 → FAIL）；内部跳转
     （ppaction://hlinksldjump）必须带 r:id 且目标 part 是 slide
-    （指到版式/图片等非 slide part → FAIL）。其余 ppaction 值
-    （hlinkshowjump 等外来 deck 的合法动作）只验 r:id 可解析、
-    不判非法。返回 (hlinkClick 总数, 内部跳转数)；无链接返回 (0, 0)。"""
-    total = jumps = 0
+    （指到版式/图片等非 slide part → FAIL）；r:id 指向 external rel
+    时 target scheme 须是 http/https/mailto（其余 → FAIL）；无 r:id
+    又无 action 是死链接 → FAIL。其余 ppaction 值（hlinkshowjump 等
+    外来 deck 的合法动作）只验 r:id 可解析、不判非法。
+    返回 (hlinkClick 总数, 内部跳转数, 外部链接数)；无链接 (0, 0, 0)。"""
+    total = jumps = external = 0
     for el in slide._element.iter(qn("a:hlinkClick")):
         total += 1
         action = el.get("action")
@@ -540,6 +547,16 @@ def check_links(slide, page, fails):
                              "（本页 rels 里无此关系）")
             else:
                 rel = slide.part.rels[r_id]
+        elif action is None:
+            fails.append(f"p{page}: hlinkClick 缺 r:id 且无 action"
+                         "（死链接）")
+        if rel is not None and rel.is_external:
+            external += 1
+            target = rel.target_ref or ""
+            scheme = target.partition(":")[0].lower()
+            if scheme not in _LINK_SCHEMES:
+                fails.append(f"p{page}: 外部链接 target={target!r} 非法"
+                             "（只许 http/https/mailto）")
         if action == "ppaction://hlinksldjump":
             jumps += 1
             if r_id is None:
@@ -550,7 +567,7 @@ def check_links(slide, page, fails):
                                       != _SLIDE_CONTENT_TYPE):
                 fails.append(f"p{page}: 内部跳转 r:id={r_id} 目标不是"
                              " slide part")
-    return total, jumps
+    return total, jumps, external
 
 
 def _find_content_title_geom(slide):
@@ -869,16 +886,17 @@ def main():
 
     color_seen = set()
     anim_effects = 0
-    link_total = link_jumps = 0
+    link_total = link_jumps = link_external = 0
     occ_summary = []  # (占用率, 是否关键页)，逐页汇总打印
     slide_w_in = prs.slide_width / 914400
     slide_h_in = prs.slide_height / 914400
     for i, slide in enumerate(prs.slides, 1):
         check_transition(slide, i, fails)
         anim_effects += check_timing(slide, i, fails)
-        lt, lj = check_links(slide, i, fails)
+        lt, lj, le = check_links(slide, i, fails)
         link_total += lt
         link_jumps += lj
+        link_external += le
         check_title_lines(slide, i, warns)
         check_title_quality(slide, i, warns)
         occ_summary.append(check_density(slide, i, warns, slide_w_in, slide_h_in))
@@ -931,7 +949,7 @@ def main():
         print(f"动画: {anim_effects} 个 preset 效果（timing 结构已验，放映效果未验）")
     if link_total:
         print(f"链接: {link_total} 个 hlinkClick（内部跳转 {link_jumps} 个，"
-              "r:id 已解析到目标 part）")
+              f"外部链接 {link_external} 个，r:id 已解析到目标）")
     occ_parts = [f"p{i} {ratio * 100:.0f}%" + ("（关键页）" if key else "")
                  for i, (ratio, key) in enumerate(occ_summary, 1)]
     print("内容占用: " + " · ".join(occ_parts))

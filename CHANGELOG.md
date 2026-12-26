@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.27.0 — 2026-12-26
+
+External hyperlink API (BACKLOG item 1): `deck_lib.add_link(run, url)`
+attaches an external link to any run (source notes, references,
+product links) via python-pptx `run.hyperlink.address` — external
+rel (`.../hyperlink`, TargetMode=External) + action-less
+`a:hlinkClick r:id` after latin/ea/cs in the run's rPr.
+
+- Scheme guard runs before any XML is written: only http/https/mailto
+  are accepted; `javascript:`/`file:`/local paths/empty/whitespace/
+  hostless http(s) raise ValueError with the run and rels untouched.
+  Re-linking a run replaces the existing hlinkClick (internal jump
+  or external) instead of stacking two.
+- Appearance keeps the v1.25.0 deliberate choice: `u="none"`, no
+  underline, no Office blue (theme hlink/folHlink already mapped to
+  palette primary/secondary by `new_deck`). Measured LibreOffice
+  behaviour: LO renders the link run in theme hlink (primary),
+  overriding the run's explicit color — a gray source-note link
+  shows primary, a subtle affordance; exact same-color-as-text is
+  not achievable on the LO side. Recorded in pitfalls §16.
+- Checker: external-rel targets outside http/https/mailto FAIL
+  (foreign decks carrying `javascript:` included), dead hlinkClick
+  (no r:id, no action) FAILs; internal-jump rules unchanged; the
+  summary line now counts internal jumps and external links
+  separately.
+- Verification: source-note deck (https with query + mailto)
+  check_pptx PASS with correct counts; LibreOffice PDF `/URI` link
+  annotations match the passed URLs verbatim; render inspected (no
+  blue, no underline, no truncation/overlap); LO round-trip keeps
+  both links, checker PASS. Both example decks regenerated with
+  byte-identical slide XML (add_link unused), check PASS zero WARN.
+  pytest 92→96. PowerPoint click-through not verified (no
+  PowerPoint on this machine), same evidence level as §14/§16.
+
 ## v1.26.0 — 2026-12-25
 
 `check_pptx` group-shape coverage (BACKLOG item 1): the main loop now

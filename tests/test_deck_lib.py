@@ -1401,7 +1401,7 @@ def test_checker_link_counterexamples():
     s_a = dl.bullets(prs, "目标页结论完整，跳转可达", [("要点", "正文")], 3, 3)
     toc = dl.toc(prs, [("第一章", "说明")], 2, 3, targets=[s_a])
     fails = []
-    assert chk.check_links(toc, 2, fails) == (1, 1) and fails == []
+    assert chk.check_links(toc, 2, fails) == (1, 1, 0) and fails == []
     el = _hlinks(toc)[0]
     good_rid = el.get(qn("r:id"))
 
@@ -1580,3 +1580,123 @@ def test_checker_examples_no_group_regression():
         assert "WARN" not in r.stdout and "FAIL" not in r.stdout, \
             (name, r.stdout)
         assert "结果: PASS" in r.stdout
+
+
+# ---------- 外部超链接（v1.27.0） ----------
+
+def test_add_link_external_https_and_mailto(tmp_path):
+    """来源注场景：正文 run 挂 https、footer note 式小字 run 挂 mailto；
+    hlinkClick 无 action、r:id 指向 external rel 且 target 一致、u="none"、
+    run 显式色不变、子序在 cs 之后；检查器 PASS 且汇总计数正确。"""
+    prs = dl.new_deck()
+    dl.cover(prs, "外链验证", "副题", "")
+    s = dl.bullets(prs, "2 条来源链接可点开核对数据出处",
+                   [("要点", "正文")], 2, 2)
+    box = dl.add_text(s, dl.MARGIN, 6.55, 11.0, 0.4,
+                      [[("来源：", dict(size=12, color="gray")),
+                        ("官方文档", dict(size=12, color="gray")),
+                        (" · 联系：", dict(size=12, color="gray")),
+                        ("作者邮箱", dict(size=12, color="gray"))]])
+    runs = box.text_frame.paragraphs[0].runs
+    dl.add_link(runs[1], "https://example.com/docs/report?y=2026&v=1")
+    dl.add_link(runs[3], "mailto:robin@example.com")
+    links = _hlinks(s)
+    assert len(links) == 2
+    targets = []
+    for el in links:
+        assert el.get("action") is None
+        rel = s.part.rels[el.get(qn("r:id"))]
+        assert rel.is_external
+        assert rel.reltype.endswith("/hyperlink")
+        targets.append(rel.target_ref)
+        r_pr = el.getparent()
+        assert r_pr.get("u") == "none"
+        tags = [c.tag.split("}")[-1] for c in r_pr]
+        assert tags.index("hlinkClick") > tags.index("cs")
+        clr = r_pr.find(qn("a:solidFill")).find(qn("a:srgbClr"))
+        assert clr.get("val") == "6B7280"  # gray 原色，未被链接蓝覆盖
+    assert targets == ["https://example.com/docs/report?y=2026&v=1",
+                       "mailto:robin@example.com"]
+    for sl in prs.slides:
+        dl.add_notes(sl, "验证页。\n时长提示：无。")
+    p = str(tmp_path / "ext-links.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout
+    assert "链接: 2 个 hlinkClick（内部跳转 0 个，外部链接 2 个" in r.stdout
+    assert "WARN" not in r.stdout
+
+
+def test_add_link_guards_raise_without_writing():
+    """非法 scheme/空串/无主机名/含空白报错，且 run XML 与 rels 不动。"""
+    from lxml import etree
+    prs = dl.new_deck()
+    s = dl.cover(prs, "标题", "副题", "")
+    box = dl.add_text(s, 1, 5, 8, 0.5, [("链接文字", dict(size=14))])
+    run = box.text_frame.paragraphs[0].runs[0]
+    before = etree.tostring(run._r)
+    rels_before = set(s.part.rels)
+    for bad in ("", "   ", "javascript:alert(1)", "file:///etc/passwd",
+                "data:text/html;base64,SGVsbG8=", "/local/path.pdf",
+                "example.com/no-scheme", "https://", "https:///path-only",
+                "mailto:", "https://exa mple.com", "ftp://example.com/f",
+                None, 42):
+        with pytest.raises(ValueError):
+            dl.add_link(run, bad)
+    assert etree.tostring(run._r) == before
+    assert set(s.part.rels) == rels_before
+    # 合法形态：大写 scheme、http、带端口与锚点
+    dl.add_link(run, "HTTPS://example.com:8443/a#b")
+    assert _hlinks(s)[0].get("action") is None
+
+
+def test_add_link_replaces_existing_link():
+    """已有内部跳转的 run 再挂外链：只剩一条 hlinkClick、无 action 残留。"""
+    prs = dl.new_deck()
+    dl.cover(prs, "标题", "副题", "")
+    s_a = dl.bullets(prs, "目标页结论完整，跳转可达", [("要点", "正文")], 3, 3)
+    toc = dl.toc(prs, [("第一章", "说明")], 2, 3, targets=[s_a])
+    run = next(r for sh in toc.shapes if sh.has_text_frame
+               for para in sh.text_frame.paragraphs for r in para.runs
+               if r.text == "第一章")
+    dl.add_link(run, "https://example.com/chapter-1")
+    links = _hlinks(toc)
+    assert len(links) == 1
+    assert links[0].get("action") is None
+    rel = toc.part.rels[links[0].get(qn("r:id"))]
+    assert rel.is_external and rel.target_ref == "https://example.com/chapter-1"
+
+
+def test_checker_external_link_counterexamples():
+    """检查器外链反例：external rel target 非 http/https/mailto FAIL；
+    无 r:id 无 action 死链接 FAIL；合法外链不报、计数正确。"""
+    chk = _load_checker()
+    prs = dl.new_deck()
+    s = dl.cover(prs, "标题", "副题", "")
+    box = dl.add_text(s, 1, 5, 8, 0.5, [("链接文字", dict(size=14))])
+    run = box.text_frame.paragraphs[0].runs[0]
+    dl.add_link(run, "https://example.com/ok")
+    fails = []
+    assert chk.check_links(s, 1, fails) == (1, 0, 1) and fails == []
+
+    # 绕过生成面守卫，XML/rel 层塞 javascript: 外链（外来 deck 场景）
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    el = _hlinks(s)[0]
+    bad_rid = s.part.relate_to("javascript:alert(1)", RT.HYPERLINK,
+                               is_external=True)
+    el.set(qn("r:id"), bad_rid)
+    fails = []
+    chk.check_links(s, 1, fails)
+    assert any("外部链接" in f and "非法" in f for f in fails)
+
+    file_rid = s.part.relate_to("file:///etc/passwd", RT.HYPERLINK,
+                                is_external=True)
+    el.set(qn("r:id"), file_rid)
+    fails = []
+    chk.check_links(s, 1, fails)
+    assert any("外部链接" in f and "非法" in f for f in fails)
+
+    del el.attrib[qn("r:id")]
+    fails = []
+    chk.check_links(s, 1, fails)
+    assert any("死链接" in f for f in fails)

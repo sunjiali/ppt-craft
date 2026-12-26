@@ -235,11 +235,30 @@
   跳转缺 r:id 或目标非 slide part、action 非 `ppaction://`
   形式均 FAIL（反例在 pytest）；其余 ppaction 值
   （hlinkshowjump 等外来 deck 合法动作）只验 r:id 可解析。
+- **外部超链接（v1.27.0）**：`deck_lib.add_link(run, url)` 给任意
+  run（来源注/参考文献/产品链接）挂外链——python-pptx
+  `run.hyperlink.address` 写 external rel（reltype `.../hyperlink`、
+  `TargetMode="External"`）+ rPr 下无 action 的 `a:hlinkClick r:id`，
+  落位在 latin/ea/cs 之后（实测）。生成面先校验后写 XML：只接受
+  http/https/mailto，`javascript:`/`file:`/本地路径/空串/含空白/
+  http(s) 无主机名一律报错且 run 与 rels 原样不动；run 已有链接
+  时替换不叠加。外观实测（LibreOffice 渲染）：`u="none"` 压掉
+  下划线、不出现 Office 蓝，但 LO 拿主题 hlink（new_deck 已收进
+  色板 primary）**覆盖 run 显式色**——灰色来源注里的链接显
+  primary 色，恰成弱可点提示；想要与正文完全同色在 LO 面做不到，
+  这是渲染器行为不是 XML 缺失。LO 转 PDF 生成 `/URI` link
+  annotation 且与传入 URL 逐字一致（https 带 query、mailto 均
+  实测）；LO 往返 PPTX 外链保留、检查器零新增 WARN。
+- 检查器面（v1.27.0 补）：r:id 指向 external rel 时 target scheme
+  非 http/https/mailto → FAIL（外来 deck 塞 `javascript:` 同样
+  拦，反例在 pytest）；无 r:id 又无 action 的死链接 FAIL；汇总行
+  分开报内部跳转/外部链接计数。内部跳转既有判定不变。
 - 验证边界（诚实说明）：**PowerPoint 实机点击未验**（本机无
   PowerPoint），证据等级同 §11/§14：ECMA-376 结构 + 检查器
-  解析 + LibreOffice PDF annotation 落点实测 + LO 往返保留。
+  解析 + LibreOffice PDF annotation 落点/URI 实测 + LO 往返保留。
   PowerPoint 面按 rPr 显式格式渲染（primary 色、u=none）是
-  规范推断，未实机确认。
+  规范推断，未实机确认；外链在 PowerPoint 里是否保留 run 显式
+  色（LO 不保留）同样未实机确认。
 
 ## 17. group 子形状坐标是子坐标系值，不是画布坐标（v1.26.0 探针实测）
 

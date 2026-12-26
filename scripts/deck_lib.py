@@ -577,6 +577,49 @@ def _add_slide_jump(run, from_slide, target_slide):
         {qn("r:id"): r_id, "action": "ppaction://hlinksldjump"}))
 
 
+_LINK_SCHEMES = ("http", "https", "mailto")
+
+
+def add_link(run, url):
+    """给 run 挂外部超链接（v1.27.0），返回该 run。来源注/参考文献/
+    产品链接场景：footer note 或正文 run 用 add_text 建好后取 run 传入。
+
+    只接受 http/https/mailto：其余 scheme（javascript:/file:/本地路径
+    等）、空串、含空白/控制字符、http(s) 无主机名一律 ValueError，
+    且校验在写 XML 之前——报错时 run 与 rels 原样不动。外观同
+    v1.25.0 刻意选择：u="none" 压下划线、不出现 Office 蓝——主题
+    hlink/folHlink 已由 new_deck 收进色板；LibreOffice 实测拿主题
+    hlink（primary）覆盖 run 显式色，灰色来源注里的链接会显
+    primary 色、无下划线，恰成弱可点提示（PowerPoint 面未验，
+    见 pitfalls §16）。run 已有
+    链接（内部跳转或外链）时替换为新外链，不叠两条 hlinkClick。"""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("add_link url 须是非空字符串")
+    url = url.strip()
+    if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
+        raise ValueError(f"add_link url 含空白/控制字符: {url!r}")
+    scheme, sep, rest = url.partition(":")
+    scheme = scheme.lower()
+    if not sep or scheme not in _LINK_SCHEMES:
+        raise ValueError(
+            f"add_link 只接受 http/https/mailto 链接: {url!r}")
+    if scheme in ("http", "https"):
+        host = rest[2:].split("/")[0].split("?")[0].split("#")[0] \
+            if rest.startswith("//") else ""
+        if not host:
+            raise ValueError(f"add_link {scheme} 链接缺主机名: {url!r}")
+    elif not rest:
+        raise ValueError(f"add_link mailto 链接缺地址: {url!r}")
+    r_pr = run._r.get_or_add_rPr()
+    for old in r_pr.findall(qn("a:hlinkClick")):
+        r_pr.remove(old)
+    # python-pptx 外链 API：写 external rel（reltype hyperlink）+
+    # rPr 下 a:hlinkClick r:id，落位在 latin/ea/cs 之后（实测）。
+    run.hyperlink.address = url
+    r_pr.set("u", "none")
+    return run
+
+
 def toc(prs, items, page_no, total, title="目录", targets=None):
     """目录页：items=[(条目标题, 说明)]。
 

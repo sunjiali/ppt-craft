@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.26.0
+version: 1.27.0
 license: MIT
 ---
 
@@ -121,6 +121,13 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
   最后 `move_slide(prs, toc_slide, 1)` 挪到封面后。不传 targets 行为
   与旧版逐字节一致。链接条目外观与普通条目相同（无下划线、主题色，
   靠悬停光标提示可点）；结构与验证边界见 pitfalls §16。
+- 外部超链接（可选，v1.27.0）：来源注/参考文献/产品链接用
+  `add_link(run, url)` 给 `add_text` 建好的 run 挂外链，只接受
+  http/https/mailto（`javascript:`/`file:`/本地路径/空串报错且
+  不写 XML）。无下划线、无 Office 蓝；LibreOffice 渲染拿主题
+  hlink（色板 primary）覆盖 run 显式色，灰色来源注里链接显
+  primary 色成弱提示，转 PDF 后 `/URI` annotation 可点。
+  **PowerPoint 实机点击未验**，见 pitfalls §16。
 
 ### 5. 验证（两道门，缺一不可）
 1. **结构校验**：跑 `scripts/check_pptx.py <file.pptx>`——查页数、画布尺寸与
@@ -139,9 +146,11 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    备注覆盖（统计有备注页数，
    未全覆盖 WARN 不 FAIL，覆盖率单独打印）、alt 覆盖（v1.24.0：
    图片+图表 descr 覆盖数单独打印一行、只统计不报警，文件名式
-   descr 不算覆盖，见 pitfalls §15）、链接（v1.25.0：`a:hlinkClick`
-   的 r:id 悬空、内部跳转缺 r:id 或目标非 slide part、action 非
-   ppaction:// 形式均 FAIL；有链接时汇总打印一行，见 pitfalls §16）、
+   descr 不算覆盖，见 pitfalls §15）、链接（v1.25.0 内部跳转 + v1.27.0
+   外部链接：`a:hlinkClick` 的 r:id 悬空、内部跳转缺 r:id 或目标非
+   slide part、外部 target 非 http/https/mailto、action 非
+   ppaction:// 形式、死链接均 FAIL；有链接时汇总打印一行分开计数，
+   见 pitfalls §16）、
    group 子形状（v1.26.0：主循环递归展开 group，越界/调色板/图片/
    文本/表格检查对子形状同等生效，报告带页码+形状 id；子形状坐标是
    子坐标系值，须按 grpSpPr xfrm 换算到画布，缩放 group 内图片按
@@ -195,7 +204,7 @@ cd ~/workspace/custom-skills/ppt-craft
   动画 timing 结论与进入动画 API 边界（§14，spike 在 `prototypes/animation-timing/`）、
   alt descr 文件名默认（§15）、目录内部跳转 XML 与链接色（§16）、
   group 子形状坐标换算（§17）等
-- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场、图标形状库、fade 进入动画、目录内部跳转与 move_slide）
+- `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场、图标形状库、fade 进入动画、目录内部跳转与 move_slide、外部超链接 add_link）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）

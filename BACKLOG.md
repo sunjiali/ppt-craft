@@ -7,24 +7,7 @@
 
 ## 待办（按优先级排序）
 
-1. **外部超链接 API**（v1.25.0 只做了内部跳转；阅读型 deck 的
-   数据出处、参考文献、产品链接目前只能裸贴 URL 文本。python-pptx
-   `run.hyperlink.address` 能写外部链接，但会踩 v1.25.0 实测的
-   链接改色/下划线坑，且无 scheme 校验——`javascript:`/本地路径
-   混进交付 deck 是安全与观感双问题。检查器面已有：hlinkClick
-   r:id 解析已覆盖外部 rel，只缺生成面与外链 rel 目标类型校验）
-   验收：①`deck_lib.add_link(run, url)`（或等价形态）：只接受
-   http/https/mailto，其余 scheme 与空串报错且不写 XML；写后
-   run 保持主题色、`u="none"`，与普通文本同外观（同 v1.25.0
-   刻意选择）；②来源注场景实证：footer note 或正文 run 挂外链
-   的验证 deck，check_pptx PASS、链接汇总计数正确，LibreOffice
-   转 PDF 后 link annotation 的 URI 与传入一致、渲染目检无蓝字
-   下划线；③检查器补外链校验：r:id 指向 external rel 时 target
-   非 http/https/mailto → FAIL（反例），内部跳转既有判定不变；
-   ④不调用时两示例 slide XML 逐字节不变；⑤pitfalls §16 补外链
-   节，PowerPoint 实机点击未验边界照旧明说。
-
-2. **chart_page 数值格式与值轴界**（数据正确性缺口：数据标签与
+1. **chart_page 数值格式与值轴界**（数据正确性缺口：数据标签与
    刻度目前全是渲染器默认格式——百分比数据会显示 0.35 而非 35%，
    大数无千分位/万单位，值轴上下界与主刻度单位全自动，柱状图
    截断轴误导这类问题组件层无从控制。python-pptx 有
@@ -42,7 +25,7 @@
    kind 同样生效（bar 的值轴是横轴，目检确认）；⑤pytest 新增
    守卫与读回用例全过。
 
-3. **check_pptx 文本对比度 WARN**（无障碍线续作：alt 已做，
+2. **check_pptx 文本对比度 WARN**（无障碍线续作：alt 已做，
    对比度还没有。主题色板是固定的，但组件把文字压在卡面/深色页/
    图片标题栏上，gray 小字压 card、accent 压 deep 这类组合的
    对比度从没量过；外来 deck 更无从谈起。难点在背景判定——run
@@ -60,7 +43,7 @@
    ④pytest 对比度函数已知值用例（黑白=21:1、同色=1:1）+
    端到端反例全过。
 
-4. **add_entrance 第二种 preset**（pitfalls §14 残余：只实测了
+3. **add_entrance 第二种 preset**（pitfalls §14 残余：只实测了
    fade，fly/wipe/zoom 等 presetID/filter 对照未逐个验证，
    API 对未知 kind 报错。演讲型 deck 只一种淡入够用但单调；
    扩档纪律不变：一次只加一档、实测后才进 API，不凭 preset
@@ -79,6 +62,18 @@
    照旧明说，不因多一档而升级证据口径。
 
 ## 已完成
+
+- v1.27.0 外部超链接 API（`deck_lib.add_link(run, url)`：只接受
+  http/https/mailto，javascript:/file:/本地路径/空串/含空白/http(s)
+  无主机名报错且不写 XML；u="none" 无下划线无 Office 蓝，LO 实测拿
+  主题 hlink（色板 primary）覆盖 run 显式色、灰色来源注链接显
+  primary 成弱提示；已有链接替换不叠加。来源注验证 deck check PASS
+  计数 2 外链，LO 转 PDF /URI annotation 与传入逐字一致（https 带
+  query + mailto）、渲染目检干净、往返保留；检查器补外链校验——
+  external rel target 非 http/https/mailto FAIL、死链接 FAIL，内部
+  跳转判定不变，汇总分开计数；不调用时两示例 slide XML 逐字节
+  不变，pytest 92→96，见 pitfalls §16；PowerPoint 实机点击未验）
+
 
 - v1.26.0 check_pptx group 形状全覆盖（坐标探针先行：子形状
   left/width 是子坐标系值非画布坐标，未缩放时 chOff==off 掩盖之，
