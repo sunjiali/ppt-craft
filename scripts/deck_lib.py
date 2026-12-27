@@ -763,8 +763,30 @@ _CHART_KINDS = {
 }
 
 
+def _validate_chart_value_options(value_format, axis_min, axis_max,
+                                  axis_major):
+    """chart_page 数值格式/值轴界守卫（v1.28.0）：建页前校验，报错不建页。"""
+    if value_format is not None and (
+            not isinstance(value_format, str) or not value_format.strip()):
+        raise ValueError(
+            f"value_format 须为非空 Excel 数字格式串，收到 {value_format!r}")
+    for name, val in (("axis_min", axis_min), ("axis_max", axis_max),
+                      ("axis_major", axis_major)):
+        if val is not None and (isinstance(val, bool)
+                                or not isinstance(val, (int, float))
+                                or not math.isfinite(val)):
+            raise ValueError(f"{name} 须为有限数值，收到 {val!r}")
+    if axis_min is not None and axis_max is not None and axis_min >= axis_max:
+        raise ValueError(
+            f"axis_min 须小于 axis_max，收到 {axis_min!r} >= {axis_max!r}")
+    if axis_major is not None and axis_major <= 0:
+        raise ValueError(f"axis_major 须为正数，收到 {axis_major!r}")
+
+
 def chart_page(prs, title, categories, series, notes, page_no, total,
-               kicker=None, source="", unit="", kind="column", alt=None):
+               kicker=None, source="", unit="", kind="column", alt=None,
+               value_format=None, axis_min=None, axis_max=None,
+               axis_major=None):
     """原生图表 + 右侧注解。series=[(系列名, [数值], PALETTE键)]
 
     kind：column（默认，竖柱）/ bar（横条，类目名长时用）/ line
@@ -782,11 +804,20 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     相撞，目检时留意（pitfalls §6.6）。
     alt：图表替代文本（v1.24.0），写 graphicFrame 的 cNvPr/@descr；
     说清图表传达的结论与关键数值，不复述标题。None 不写。
+    value_format（v1.28.0）：Excel 数字格式串（如 "0%"、"#,##0"、
+    '0.0,,"M"'），同时作用于数据标签与值轴刻度——只改一处会自相
+    矛盾（标签 35%、刻度 0.35）；None = 渲染器默认格式，输出不变。
+    axis_min/axis_max/axis_major（v1.28.0）：值轴下界/上界/主刻度
+    单位，None = 自动。axis_min>=axis_max、axis_major<=0 报错不建页。
+    柱/条形图 axis_min>0 是截断轴（条长不再与数值成比例），check_pptx
+    会 WARN，须是自觉选择并在注解/备注里说明，口径见 design-spec。
     """
     if kind not in _CHART_KINDS:
         raise ValueError(
             f"kind 须为 column/bar/line 之一，收到 {kind!r}")
     _validate_alt(alt)
+    _validate_chart_value_options(value_format, axis_min, axis_max,
+                                  axis_major)
     s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
@@ -826,6 +857,17 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     gridline = chart.value_axis.major_gridlines.format.line
     gridline.color.rgb = PALETTE["line"]
     gridline.width = Pt(0.75)
+    # 数值格式与值轴界（v1.28.0）：全 None 时不碰任何节点，输出与
+    # 旧版逐字节一致。bar 的值轴是横轴，同一 API 同样生效。
+    if value_format is not None:
+        chart.value_axis.tick_labels.number_format = value_format
+        chart.value_axis.tick_labels.number_format_is_linked = False
+    if axis_min is not None:
+        chart.value_axis.minimum_scale = axis_min
+    if axis_max is not None:
+        chart.value_axis.maximum_scale = axis_max
+    if axis_major is not None:
+        chart.value_axis.major_unit = axis_major
     for idx, (_n, _v, ckey) in enumerate(series):
         ser = chart.series[idx]
         if kind == "line":
@@ -849,6 +891,9 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
         dl.show_value = True
         dl.show_category_name = False
         dl.show_legend_key = False
+        if value_format is not None:
+            dl.number_format = value_format
+            dl.number_format_is_linked = False
         _chart_font(dl.font)
         dl.position = (XL_LABEL_POSITION.ABOVE if kind == "line"
                        else XL_LABEL_POSITION.OUTSIDE_END)

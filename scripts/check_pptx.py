@@ -12,6 +12,7 @@ group 子形状全覆盖（v1.26.0：主循环递归展开 group，越界/调色
 文本/表格检查对子形状同样生效；子形状坐标是子坐标系值，须按 grpSpPr
 xfrm 的 off/ext/chOff/chExt 换算到画布，缩放 group 内图片按换算后
 显示尺寸判 DPI，见 pitfalls §17）/
+图表截断轴（v1.28.0：柱/条形图值轴下限 >0 WARN，折线不报）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
 页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
@@ -570,6 +571,31 @@ def check_links(slide, page, fails):
     return total, jumps, external
 
 
+def check_charts(slide, page, warns):
+    """图表截断轴检查（v1.28.0）：柱/条形图值轴下限 >0 → WARN。
+
+    条长编码数值，下限不为 0 时条长比不再等于数值比，差距被视觉
+    放大——可以是自觉选择（如只看增量区间），但必须被看见并在
+    注解/备注说明，口径见 design-spec。只 WARN 不 FAIL。折线图
+    位置编码、下限不为 0 是常规做法，不报。group 内图表同等检查；
+    读不出值轴的外来图表跳过不猜。"""
+    for shape, _bbox, _w, _h in _iter_shapes_transformed(slide.shapes):
+        if not (getattr(shape, "has_chart", False) and shape.has_chart):
+            continue
+        try:
+            chart = shape.chart
+            kind = str(chart.chart_type)
+            axis_min = chart.value_axis.minimum_scale
+        except Exception:
+            continue
+        if axis_min is None or axis_min <= 0:
+            continue
+        if "COLUMN" in kind or "BAR" in kind:
+            warns.append(
+                f"p{page}: 柱/条形图值轴下限 {axis_min:g} > 0（截断轴，"
+                "条长比不再等于数值比；须是自觉选择并在注解/备注说明）")
+
+
 def _find_content_title_geom(slide):
     """find_content_title 的几何版：返回 (shape, 显示宽 in) 或 (None, None)。
     位置/宽度按 group 换算后的画布几何判（v1.26.0），标题在 group 里
@@ -893,6 +919,7 @@ def main():
     for i, slide in enumerate(prs.slides, 1):
         check_transition(slide, i, fails)
         anim_effects += check_timing(slide, i, fails)
+        check_charts(slide, i, warns)
         lt, lj, le = check_links(slide, i, fails)
         link_total += lt
         link_jumps += lj

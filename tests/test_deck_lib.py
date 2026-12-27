@@ -1178,6 +1178,94 @@ def test_chart_page_default_kind_is_column():
     assert ch.category_axis.reverse_order is False
 
 
+# ---------- chart_page 数值格式与值轴界（v1.28.0） ----------
+
+@pytest.mark.parametrize("fmt,vals", [
+    ("0%", [0.35, 0.62]),
+    ("#,##0", [12000, 35000]),
+    ('0.0,,"M"', [1200000, 3500000]),
+])
+def test_chart_value_format_applies_to_labels_and_ticks(fmt, vals):
+    """value_format 必须同时落数据标签与值轴刻度（只改一处自相矛盾），
+    且 number_format_is_linked=False（不跟随源数据格式）。"""
+    prs = dl.new_deck()
+    s = dl.chart_page(prs, "格式两处必须一致", ["甲类", "乙类"],
+                      [("今年", vals, "secondary"),
+                       ("去年", [v / 2 for v in vals], "accent")],
+                      ["注解"], 1, 1, value_format=fmt)
+    ch = _chart_of(s)
+    assert ch.value_axis.tick_labels.number_format == fmt
+    assert ch.value_axis.tick_labels.number_format_is_linked is False
+    for ser in ch.series:
+        assert ser.data_labels.number_format == fmt
+        assert ser.data_labels.number_format_is_linked is False
+
+
+def test_chart_axis_bounds_and_major_unit_readback():
+    prs = dl.new_deck()
+    s = dl.chart_page(prs, "值轴界按传入生效", ["甲类", "乙类"],
+                      [("系列", [0.35, 0.62], "secondary")], ["注解"], 1, 1,
+                      value_format="0%", axis_min=0, axis_max=1,
+                      axis_major=0.25)
+    va = _chart_of(s).value_axis
+    assert va.minimum_scale == 0
+    assert va.maximum_scale == 1
+    assert va.major_unit == 0.25
+
+
+@pytest.mark.parametrize("kwargs", [
+    dict(axis_min=10, axis_max=10),
+    dict(axis_min=20, axis_max=10),
+    dict(axis_major=0),
+    dict(axis_major=-5),
+    dict(value_format=""),
+    dict(axis_min=float("nan")),
+    dict(axis_max="100"),
+])
+def test_chart_value_options_guard_raises_without_slide(kwargs):
+    prs = dl.new_deck()
+    with pytest.raises(ValueError):
+        dl.chart_page(prs, "标题", ["A"], [("系列", [1], "secondary")],
+                      ["注解"], 1, 1, **kwargs)
+    assert len(prs.slides._sldIdLst) == 0     # 报错不建页
+
+
+@pytest.mark.parametrize("kind", ["bar", "line"])
+def test_chart_value_options_apply_to_bar_and_line(kind):
+    """bar 的值轴是横轴、line 同理：格式与轴界走同一 value_axis。"""
+    prs = dl.new_deck()
+    s = dl.chart_page(prs, "横条折线同样生效", ["甲类", "乙类"],
+                      [("系列", [12000, 35000], "secondary")], ["注解"],
+                      1, 1, kind=kind, value_format="#,##0",
+                      axis_min=0, axis_max=40000, axis_major=10000)
+    ch = _chart_of(s)
+    assert ch.value_axis.tick_labels.number_format == "#,##0"
+    assert ch.series[0].data_labels.number_format == "#,##0"
+    assert ch.value_axis.minimum_scale == 0
+    assert ch.value_axis.maximum_scale == 40000
+    assert ch.value_axis.major_unit == 10000
+
+
+def test_checker_warns_on_truncated_bar_axis_not_line(tmp_path):
+    """柱/条形 axis_min>0 → WARN（截断轴）；折线同下限不报；
+    axis_min=0 不报。只 WARN 不 FAIL。"""
+    for kind, axis_min, expect_warn in (
+            ("column", 80, True), ("bar", 80, True),
+            ("line", 80, False), ("column", 0, False)):
+        prs = dl.new_deck()
+        s = dl.chart_page(prs, "截断轴必须被看见", ["甲类", "乙类"],
+                          [("系列", [92, 98], "secondary")], ["注解"],
+                          1, 1, kind=kind, axis_min=axis_min,
+                          axis_max=100)
+        dl.add_notes(s, "备注：值轴下限为自觉选择，理由写在这里。")
+        p = str(tmp_path / f"{kind}-{axis_min}.pptx")
+        prs.save(p)
+        r = _run_checker(p)
+        assert r.returncode == 0, r.stdout
+        assert ("值轴下限 80 > 0（截断轴" in r.stdout) is expect_warn, \
+            (kind, axis_min, r.stdout)
+
+
 # ---------- 图片有效 DPI / 拉伸检查（v1.22.0） ----------
 
 def test_picture_quality_unit_thresholds_and_crop():

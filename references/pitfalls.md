@@ -54,6 +54,22 @@
   对折线不画。多系列数值贴近时 ABOVE 标签仍可能相撞，目检留意；
   必要时拉开系列或改竖柱。chart_page(kind="line") 已按此实现。
 
+## 6.7 图表数值格式与截断轴（v1.28.0 实测）
+- 现象：不设格式时数据标签与刻度全是渲染器默认——占比数据 0.35
+  就显示 0.35、大数无千分位；只给数据标签设格式、刻度不设，
+  同一页标签 35% 与刻度 0.5 并存自相矛盾。
+- 做法：`chart_page(value_format=...)` 一处传入、同时写
+  `series.data_labels.number_format` 与
+  `value_axis.tick_labels.number_format`，并置
+  `number_format_is_linked=False`（否则跟随源数据格式、渲染器
+  可能忽略显式串）。`"0%"`/`"#,##0"`/`'0.0,,"M"'` 三档 LibreOffice
+  渲染实测标签与刻度一致（35%/50%、35,000、3.5M），XML 读回
+  formatCode 两处一致；bar 值轴是横轴、同一 API 生效，刻度在下方。
+- 截断轴：`axis_min/axis_max/axis_major` 写 valAx scaling/majorUnit；
+  柱/条形 `axis_min>0` 条长比≠数值比，check_pptx WARN（折线不报），
+  口径见 design-spec 图表节。PowerPoint 对格式串的解释未实机验
+  （本机无 PowerPoint），格式串均为 Excel 标准写法。
+
 ## 7. 主题色漂移
 - 现象：用 `MSO_THEME_COLOR` 或不设色，换个 PowerPoint 主题整套配色变样；
   或每页手写色值写出五种蓝。

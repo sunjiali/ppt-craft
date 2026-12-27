@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.28.0 — 2026-12-27
+
+Chart number format + value-axis bounds (BACKLOG item 1):
+`chart_page(..., value_format=None, axis_min=None, axis_max=None,
+axis_major=None)`. All-default output is byte-identical (both example
+decks regenerated, all 17 slide+chart XML hashes unchanged).
+
+- `value_format` (Excel format string) is written to BOTH data labels
+  and value-axis tick labels with `number_format_is_linked=False` —
+  one without the other contradicts itself (label 35%, tick 0.5).
+  Verified pages for `0%`, `#,##0`, `0.0,,"M"`: LibreOffice renders
+  labels and ticks consistently (35%/50%, 35,000, 3.5M), XML readback
+  shows matching formatCode in both places; bar (value axis is the
+  horizontal axis, ticks below) and line behave the same.
+- Guards run before any slide is created: `axis_min>=axis_max`,
+  `axis_major<=0`, empty/non-string format, non-finite/non-numeric
+  bounds raise ValueError with no slide added.
+- Truncated axis: checker WARNs when a column/bar chart's value-axis
+  minimum is >0 (bar length no longer proportional to value; must be
+  a deliberate choice stated in notes — rule in design-spec). Line
+  charts are exempt (position encoding). Only WARN, never FAIL;
+  grouped charts included.
+- Verification: 5-page format/kind deck check_pptx PASS, LibreOffice
+  render inspected (no truncation/overlap); both examples PASS zero
+  WARN; pytest 96→110. PowerPoint's format-string interpretation not
+  verified on this machine (strings are standard Excel formats).
+  See pitfalls §6.7.
+
 ## v1.27.0 — 2026-12-26
 
 External hyperlink API (BACKLOG item 1): `deck_lib.add_link(run, url)`

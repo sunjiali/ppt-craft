@@ -7,25 +7,7 @@
 
 ## 待办（按优先级排序）
 
-1. **chart_page 数值格式与值轴界**（数据正确性缺口：数据标签与
-   刻度目前全是渲染器默认格式——百分比数据会显示 0.35 而非 35%，
-   大数无千分位/万单位，值轴上下界与主刻度单位全自动，柱状图
-   截断轴误导这类问题组件层无从控制。python-pptx 有
-   `data_labels.number_format`、`tick_labels.number_format`、
-   `value_axis.minimum_scale/maximum_scale/major_unit` API，
-   边界在格式串与渲染器解释是否一致，须实测）
-   验收：①`chart_page(..., value_format=None, axis_min=None,
-   axis_max=None, axis_major=None)`，全默认时两示例 slide+chart
-   XML 逐字节不变；②value_format 同时作用于数据标签与值轴刻度
-   （只改一处等于自相矛盾），`0%`/`#,##0`/`0.0,,"M"` 三种格式
-   各建验证页，LibreOffice 渲染目检标签与刻度格式一致、读回
-   XML number_format 一致；③axis_min≥axis_max、axis_major≤0
-   报错不建页；柱状图 axis_min>0 时检查器或组件给 WARN 级提示
-   （截断轴须是自觉选择，口径写入 design-spec）；④bar/line 两
-   kind 同样生效（bar 的值轴是横轴，目检确认）；⑤pytest 新增
-   守卫与读回用例全过。
-
-2. **check_pptx 文本对比度 WARN**（无障碍线续作：alt 已做，
+1. **check_pptx 文本对比度 WARN**（无障碍线续作：alt 已做，
    对比度还没有。主题色板是固定的，但组件把文字压在卡面/深色页/
    图片标题栏上，gray 小字压 card、accent 压 deep 这类组合的
    对比度从没量过；外来 deck 更无从谈起。难点在背景判定——run
@@ -43,7 +25,7 @@
    ④pytest 对比度函数已知值用例（黑白=21:1、同色=1:1）+
    端到端反例全过。
 
-3. **add_entrance 第二种 preset**（pitfalls §14 残余：只实测了
+2. **add_entrance 第二种 preset**（pitfalls §14 残余：只实测了
    fade，fly/wipe/zoom 等 presetID/filter 对照未逐个验证，
    API 对未知 kind 报错。演讲型 deck 只一种淡入够用但单调；
    扩档纪律不变：一次只加一档、实测后才进 API，不凭 preset
@@ -62,6 +44,14 @@
    照旧明说，不因多一档而升级证据口径。
 
 ## 已完成
+
+- v1.28.0 chart_page 数值格式与值轴界（value_format 同时写数据标签与
+  值轴刻度+number_format_is_linked=False，0%/#,##0/0.0,,"M" 三档 LO
+  渲染标签刻度一致、XML formatCode 两处一致，bar 横轴/line 同生效；
+  axis_min/axis_max/axis_major 守卫报错不建页；检查器柱/条形值轴下限
+  >0 WARN 截断轴、折线豁免，口径入 design-spec；全默认两示例 17 个
+  slide+chart XML 哈希逐字节不变，pytest 96→110，见 pitfalls §6.7；
+  PowerPoint 格式串解释未实机验）
 
 - v1.27.0 外部超链接 API（`deck_lib.add_link(run, url)`：只接受
   http/https/mailto，javascript:/file:/本地路径/空串/含空白/http(s)

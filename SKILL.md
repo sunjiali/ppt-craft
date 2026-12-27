@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.27.0
+version: 1.28.0
 license: MIT
 ---
 
@@ -74,6 +74,11 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 - 中文字体必须走 `deck_lib.set_font()`（同时写 `a:latin` 与 `a:ea` 东亚字体节点，
   只写 `font.name` 中文不生效——见 pitfalls 第 1 条）。
 - 图表用原生图表（`add_chart`），不许用矩形拼假图表、不许截图贴图冒充。
+  数值格式与值轴界走 `chart_page(value_format=, axis_min=, axis_max=,
+  axis_major=)`（v1.28.0）：百分比传 `"0%"`（数据存 0.35）、大数
+  `"#,##0"` 或 `'0.0,,"M"'`，格式同时作用于数据标签与值轴刻度；
+  柱/条形图 `axis_min>0` 是截断轴，check_pptx 会 WARN，须自觉选择
+  并在注解/备注说明（折线不报），口径见 design-spec 图表节。
 - 主题：`new_deck(theme=...)` 选预设——`default`（默认，墨蓝+Noto Sans CJK）/
   `inkblue-windows`（微软雅黑+深蓝，给 Windows 交付）/`dark`（深底浅字）。
   主题 = 一组配色 + 中英文字体，组件全部从主题取色取字体；无参调用与旧版
