@@ -1,5 +1,51 @@
 # Changelog
 
+## v1.29.0 — 2026-12-28
+
+Text contrast check + `accent_text` palette role (BACKLOG item 1):
+WCAG relative-luminance contrast for every text-color × background
+combination the components actually use, measured across all three
+themes (table in design-spec, guarded by
+`test_theme_contrast_combos_pass`).
+
+- Only one combination failed: light-theme accent orange on light
+  backgrounds — default `#E8833A` on bg/card = 2.59/2.71:1,
+  inkblue `#ED7D31` = 2.77/2.53:1, below the 3:1 large-text line
+  (toc numbers, card big glyphs, big_number, timeline dates, vs
+  right header). Darkening accent globally cannot fix inkblue:
+  ≥3:1 on card needs luminance ≤0.270 while ≥3:1 on deep (section
+  number) needs ≥0.306 — empty interval. So palettes gain an
+  `accent_text` role (`#CE621F`, same hue darkened; dark theme
+  equals accent): light-background accent text and the vs right
+  header use it, accent itself keeps fills and large text on deep.
+  Custom 11-key palettes without `accent_text` fall back to accent.
+  Closest passing pair is default gray on bg at 4.62:1.
+- Checker: per-run contrast WARN (never FAIL) with measured ratio
+  and page — normal text <4.5:1, large text (≥18pt or ≥14pt bold)
+  <3:1, deduplicated per page/color pair/threshold. Background is
+  only judged when determinable: the shape's own solid fill, the
+  nearest opaque shape fully under the text box (card faces, vs
+  headers — page background alone would false-flag bg-colored text
+  on an accent header as 1:1), or slide/layout/master `p:bg` solid.
+  Pictures, gradients, alpha<100%, theme colors, and partial
+  overlaps are skipped, never guessed; table cells only with
+  explicit solid fill. Written exemptions: `image_full`'s
+  translucent title bar over a photo (choose dark-bottom images)
+  and chart-internal/layout-footer text (covered by the measured
+  table, not the checker).
+- Verification: synthetic counterexample hits exactly 3 WARNs
+  (light-gray small text 1.74:1, old accent large 2.59:1, own-fill
+  white/light-gray 1.82:1) with picture/alpha/partial-overlap skips
+  and no underlay false positive; both example decks regenerated —
+  the new checker first flagged 3 accent spots in each old artifact,
+  regenerated decks PASS with zero WARN (slide XML diffs are the
+  accent hex swaps, plus layout field UUID and the v1.25 theme
+  hlink mapping the committed artifacts predated); all-layout decks
+  in all three themes have zero contrast WARNs; LibreOffice render
+  inspected (toc/cards/big-number/vs, inkblue vs, dark toc — no
+  truncation/overlap, darker orange still reads as accent);
+  pytest 110→119. See pitfalls §18.
+
 ## v1.28.0 — 2026-12-27
 
 Chart number format + value-axis bounds (BACKLOG item 1):

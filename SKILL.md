@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.28.0
+version: 1.29.0
 license: MIT
 ---
 
@@ -71,6 +71,9 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
 - 全 deck 同一网格：页边距 0.67"，12 列网格，标题位置锁定。
 - 字阶只用四档：Display 54 / Title 32 / Body 20 / Caption 14（pt）；正文不低于 18 的等效可读性，脚注可到 12–14。
 - 配色三色 60/30/10：主色 + 中性 + 强调，全 deck 不许出现第四种彩色。
+  浅底上的强调色文字用 `color="accent_text"`（v1.29.0：accent 橙压
+  浅底只有 2.5–2.8:1，过不了 WCAG 大字 3:1 线；accent 本色只管
+  填充与深底大字，实测表见 design-spec「文本对比度」节）。
 - 中文字体必须走 `deck_lib.set_font()`（同时写 `a:latin` 与 `a:ea` 东亚字体节点，
   只写 `font.name` 中文不生效——见 pitfalls 第 1 条）。
 - 图表用原生图表（`add_chart`），不许用矩形拼假图表、不许截图贴图冒充。
@@ -159,7 +162,11 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    group 子形状（v1.26.0：主循环递归展开 group，越界/调色板/图片/
    文本/表格检查对子形状同等生效，报告带页码+形状 id；子形状坐标是
    子坐标系值，须按 grpSpPr xfrm 换算到画布，缩放 group 内图片按
-   换算显示尺寸判 DPI，见 pitfalls §17）、标题行数（内容页标题估算
+   换算显示尺寸判 DPI，见 pitfalls §17）、文本对比度（v1.29.0：
+   WCAG 相对亮度比，普通字 <4.5:1 / 大字 ≥18pt 或 14pt 粗体
+   <3:1 WARN 报实测比值与页码；只查能确定底色的情形——形状自身
+   实色填充、完整垫在文字框下的实色形状、页/版式/母版实色背景，
+   图片/渐变/半透明/主题色/部分重叠跳过不猜，见 pitfalls §18）、标题行数（内容页标题估算
    >2 行 WARN——action title 上限两行，见 design-spec 可检查化口径）、
    标题质量（内容页标题有效字数 ≤6 字 →「标题过短」WARN，既无动词性词
    又无量化数字 →「缺少动词/量化数字」WARN；结构页标题「目录/大纲/议程/
@@ -208,11 +215,11 @@ cd ~/workspace/custom-skills/ppt-craft
 - `references/pitfalls.md` — 常见坑清单：中文字体、4:3 默认、溢出、导出保真、
   动画 timing 结论与进入动画 API 边界（§14，spike 在 `prototypes/animation-timing/`）、
   alt descr 文件名默认（§15）、目录内部跳转 XML 与链接色（§16）、
-  group 子形状坐标换算（§17）等
+  group 子形状坐标换算（§17）、文本对比度与 accent_text（§18）等
 - `scripts/deck_lib.py` — 版式组件库（网格、字阶、ea 字体、三套主题预设、章节过渡、原生表格、对比页、原生图表、三卡、图片版式、时间线/大引言/KPI 指标带、背景/页脚母版化、XML 层转场、图标形状库、fade 进入动画、目录内部跳转与 move_slide、外部超链接 add_link）
 - `scripts/check_pptx.py` — 结构校验脚本
 - `scripts/build_example.py` — 示例生成器 1（服务器硬件课介绍，演讲型 7 页，逐页演讲者备注）
 - `scripts/build_example2.py` — 示例生成器 2（AI 工具选型汇报，阅读型 9 页，用上章节过渡/表格/对比，逐页备注）
 - `examples/server-hardware-intro.pptx` / `examples/ai-tools-selection.pptx` — 已验证的示例产物
 - `examples/marp-quickstart.md` — Marp 路线最小模板（3 页，本 skill 大纲格式直转，HTML 导出已实测）
-- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫、with/after 触发档与非法组合反例、图表 kind bar/line 顺序与样式、图片有效 DPI/拉伸三例与阈值、alt 写入与覆盖行、目录内部跳转三形态/守卫/检查器反例/主题链接色、group 子形状坐标变换/检查器反例）
+- `tests/test_deck_lib.py` — pytest 组件测试（a:ea 节点、画布尺寸、16 种版式可生成、原生表格、图片 cover-crop 数学、主题预设与校验联动、时间线对齐、KPI 守卫、hero 字号档、章节进度圆点、标题行数 WARN、标题质量启发式、密度并集面积与关键页判定、big_number 字号参数化、表格超 8 行自动分页、图标形状库双主题色板断言、动画 timing spike 与检查器正反用例、进入动画双点击合并/id 续排/守卫、with/after 触发档与非法组合反例、图表 kind bar/line 顺序与样式、图片有效 DPI/拉伸三例与阈值、alt 写入与覆盖行、目录内部跳转三形态/守卫/检查器反例/主题链接色、group 子形状坐标变换/检查器反例、文本对比度已知值/三主题组合表/反例与跳过面）

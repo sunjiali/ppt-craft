@@ -934,7 +934,7 @@ def _entrance_deck():
         page_no=1, total=1, kicker="ENTRANCE ANIMATION")
     box1 = dl.add_text(s, 0.67, 5.35, 8.6, 0.55,
                        [("▶ 第一次点击淡入（fade · 700ms）",
-                         dict(size=20, bold=True, color="accent"))])
+                         dict(size=20, bold=True, color="accent_text"))])
     box2 = dl.add_text(s, 0.67, 6.05, 8.6, 0.55,
                        [("▶ 第二次点击淡入（fade · 700ms）",
                          dict(size=20, bold=True, color="secondary"))])
@@ -1036,11 +1036,11 @@ def _triggers_deck():
                    page_no=1, total=1, kicker="ENTRANCE TRIGGERS")
     boxes = [dl.add_text(s, 0.67, y, 8.6, 0.55,
                          [(t, dict(size=20, bold=True, color=c))])
-             for y, t, c in [(4.6, "▶ 点击淡入（click）", "accent"),
+             for y, t, c in [(4.6, "▶ 点击淡入（click）", "accent_text"),
                              (5.3, "▶ 与上一框同时（with_previous）",
                               "secondary"),
                              (6.0, "▶ 上一框后自动接续（after_previous）",
-                              "accent")]]
+                              "accent_text")]]
     dl.add_notes(s, "触发档验证页：点一次，三框按 click/with/after 出现。")
     return prs, s, boxes
 
@@ -1788,3 +1788,149 @@ def test_checker_external_link_counterexamples():
     fails = []
     chk.check_links(s, 1, fails)
     assert any("死链接" in f for f in fails)
+
+
+# ---------- 文本对比度（v1.29.0） ----------
+
+def test_contrast_ratio_known_values():
+    """WCAG 已知值：黑白 21:1、同色 1:1、对称性；阈值分档
+    （大字 ≥18pt 或 14pt 粗体走 3:1，其余 4.5:1，未显式宁漏报）。"""
+    chk = _load_checker()
+    assert chk.contrast_ratio("000000", "FFFFFF") == pytest.approx(21.0)
+    assert chk.contrast_ratio("E8833A", "E8833A") == pytest.approx(1.0)
+    assert chk.contrast_ratio("6B7280", "FAFAF7") == \
+        pytest.approx(chk.contrast_ratio("FAFAF7", "6B7280"))
+    # default 主题 gray 小字压 bg 是全色板最贴线的一组：4.62 过 4.5 线
+    assert chk.contrast_ratio("6B7280", "FAFAF7") == pytest.approx(4.62, abs=0.01)
+    assert chk._contrast_threshold(28, True) == 3.0
+    assert chk._contrast_threshold(18, False) == 3.0
+    assert chk._contrast_threshold(14, True) == 3.0
+    assert chk._contrast_threshold(14, False) == 4.5
+    assert chk._contrast_threshold(16, None) == 3.0   # 粗体未显式，宁漏报
+    assert chk._contrast_threshold(None, None) == 3.0  # 字号未显式，宁漏报
+
+
+# 组件实际用到的字色×底色组合（从 deck_lib 调用点枚举，字号取该组合
+# 最小档）：(字色键, 底色键, 最小字号, 该档是否粗体)
+_CONTRAST_COMBOS = [
+    ("ink", "bg", 12, False), ("ink", "card", 16, False),
+    ("gray", "bg", 12, False), ("gray", "card", 16, False),
+    ("primary", "bg", 20, True), ("primary", "card", 22, True),
+    ("secondary", "bg", 14, True),
+    ("accent_text", "bg", 18, True), ("accent_text", "card", 40, True),
+    ("accent", "deep", 72, True),
+    ("on_deep", "deep", 16, True), ("on_deep_dim", "deep", 12, False),
+    ("bg", "secondary", 22, True), ("bg", "accent_text", 22, True),
+]
+
+
+@pytest.mark.parametrize("theme", ["default", "inkblue-windows", "dark"])
+def test_theme_contrast_combos_pass(theme):
+    """三主题全部组件组合过 WCAG 线（design-spec 对比度表同源）。
+    浅色主题 accent 本色压浅底只有 2.5–2.8:1——这正是 accent_text
+    拆角色的原因，本用例只认 accent_text 组合。"""
+    chk = _load_checker()
+    pal = dl.THEMES[theme]["palette"]
+    assert "accent_text" in pal
+    for fg, bg, size, bold in _CONTRAST_COMBOS:
+        ratio = chk.contrast_ratio(str(pal[fg]), str(pal[bg]))
+        thr = chk._contrast_threshold(size, bold)
+        assert ratio >= thr, (theme, fg, bg, ratio, thr)
+
+
+def test_custom_theme_without_accent_text_falls_back():
+    """v1.29.0 前的 11 键自定义 palette 仍可用：accent_text 回退 accent，
+    且不改调用方传入的 dict。"""
+    base = dl.THEMES["default"]
+    palette = {k: v for k, v in base["palette"].items()
+               if k != "accent_text"}
+    dl.new_deck(theme={"name": "custom-legacy", "palette": palette,
+                       "font_zh": base["font_zh"],
+                       "font_en": base["font_en"]})
+    assert dl.PALETTE["accent_text"] == dl.PALETTE["accent"]
+    assert "accent_text" not in palette
+
+
+def test_checker_contrast_counterexample_and_skips(tmp_path):
+    """端到端反例：浅灰小字压页背景、旧 accent 橙大字压浅底、
+    白底浅灰字（形状自身填充）三处命中 WARN 且报实测比值；
+    白字压深色垫底矩形（完整包含）不误报，压图/压半透明条/
+    部分重叠三处跳过不猜。只 WARN 不 FAIL。"""
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    dl.bg_fill(s)
+    dl.add_text(s, 0.67, 0.6, 6, 0.5,
+                [("浅灰小字压浅底",
+                  dict(size=14, color=RGBColor(0xC0, 0xC0, 0xC0)))])
+    dl.add_text(s, 0.67, 1.3, 6, 0.6,
+                [("旧橙大字", dict(size=28, bold=True, color="accent"))])
+    dl.add_text(s, 0.67, 2.1, 6, 0.6,
+                [("新橙大字", dict(size=28, bold=True, color="accent_text"))])
+    dl.rect(s, 0.67, 3.0, 4, 0.8, fill="deep")
+    dl.add_text(s, 0.9, 3.15, 3, 0.5,
+                [("白字压深栏", dict(size=16, color="on_deep"))])
+    img = _make_img(tmp_path, "c.png", 800, 400)
+    dl.add_image_cover(s, img, 6, 3.0, 4, 1.2)
+    dl.add_text(s, 6.2, 3.2, 3, 0.5,
+                [("白字压图", dict(size=14, color=RGBColor(0xFF, 0xFF, 0xFF)))])
+    bar = dl.rect(s, 0.67, 4.6, 4, 0.8, fill="deep")
+    dl._set_fill_alpha(bar, 50)
+    dl.add_text(s, 0.9, 4.75, 3, 0.5,
+                [("白字压半透明", dict(size=14, color="on_deep"))])
+    sp = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(6), Inches(4.6),
+                            Inches(4), Inches(0.8))
+    sp.fill.solid()
+    sp.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    sp.line.fill.background()
+    run = sp.text_frame.paragraphs[0].add_run()
+    run.text = "白底浅灰字"
+    dl.set_font(run, size=14, color=RGBColor(0xC0, 0xC0, 0xC0))
+    dl.rect(s, 0.67, 5.9, 2, 0.8, fill="deep")
+    dl.add_text(s, 0.67, 6.05, 6, 0.5,
+                [("跨界部分重叠",
+                  dict(size=14, color=RGBColor(0xC0, 0xC0, 0xC0)))])
+    dl.add_notes(s, "对比度反例页。\n时长提示：验证页。")
+    chk = _load_checker()
+    warns = []
+    chk.check_contrast(s, 1, warns, set())
+    assert len(warns) == 3, warns
+    assert any("1.74:1 < 4.5:1" in w and "#C0C0C0 on #FAFAF7" in w
+               for w in warns)
+    assert any("2.59:1 < 3:1" in w and "#E8833A on #FAFAF7" in w
+               for w in warns)
+    assert any("1.82:1 < 4.5:1" in w and "#C0C0C0 on #FFFFFF" in w
+               for w in warns)
+    p = str(tmp_path / "contrast.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout       # 只 WARN 不 FAIL
+    assert r.stdout.count("文本对比度") == 3
+
+
+@pytest.mark.parametrize("theme", ["default", "inkblue-windows", "dark"])
+def test_components_zero_contrast_warn(theme):
+    """三主题组件 deck（目录/三卡/对比/大数字/时间线/引言深浅/
+    章节/表格）对比度零 WARN——accent_text 切换后组件面干净。"""
+    chk = _load_checker()
+    prs = dl.new_deck(theme=theme)
+    dl.toc(prs, [("条目一", "说明一"), ("条目二", "说明二")], 1, 9)
+    dl.cards3(prs, "三卡页标题是结论",
+              [("卡一", "大", "说明"), ("卡二", "字", "说明"),
+               ("卡三", "位", "说明")], 2, 9)
+    dl.vs_page(prs, "对比页标题是结论", ("左栏", ["要点"]),
+               ("右栏", ["要点"]), 3, 9)
+    dl.big_number(prs, "大数字页标题", "8.76", "小时", "说明", 4, 9)
+    dl.timeline_page(prs, "时间线标题是结论",
+                     [("2024", "事件一", "说明"), ("2025", "事件二", "说明")],
+                     5, 9)
+    dl.quote_page(prs, "一句引言", "—— 出处", 6, 9)
+    dl.quote_page(prs, "浅底引言", "—— 出处", 7, 9, dark=False)
+    dl.section_divider(prs, 1, "章节标题", "副题", 8, 9, sections=3)
+    dl.table_page(prs, "表格页标题是结论", ["列一", "列二"],
+                  [["甲", "乙"], ["丙", "丁"]], 9, 9)
+    warns, seen = [], set()
+    for i, slide in enumerate(prs.slides, 1):
+        chk.check_contrast(slide, i, warns, seen)
+    assert warns == [], (theme, warns)

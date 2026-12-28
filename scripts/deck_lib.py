@@ -38,14 +38,21 @@ FS_DISPLAY, FS_TITLE, FS_BODY, FS_CAPTION, FS_FOOT = 54, 32, 20, 14, 12
 # on_deep（deep 上的主文字）、on_deep_dim（deep 上的弱文字）。默认主题里三者
 # 分别等于 primary/bg/line，所以组件改用角色键后默认输出与旧版逐色一致；
 # 暗色主题靠这组角色键保证深色页可读（bg 本身是深色，不能再拿来当浅字）。
+# accent_text（v1.29.0）是 accent 的文字版：浅色主题的 accent 橙压浅底
+# 只有 2.5–2.8:1，过不了 WCAG 大字 3:1 线，而同一个橙还要压 deep 底
+# （章节号）——墨蓝主题里单色无解（对 card ≥3 须 L≤0.270、对 deep ≥3
+# 须 L≥0.306），故拆角色：accent 管填充与 deep 上的大字，accent_text
+# （同色相加深）管浅底上的文字与对比页右栏头。暗色主题 accent 本身
+# 对深底 7.8:1，accent_text 与 accent 同值。实测表见 design-spec 对比度节。
 def _pal(bg, ink, primary, secondary, accent, gray, line, card,
-         deep, on_deep, on_deep_dim):
+         deep, on_deep, on_deep_dim, accent_text):
     return {
         "bg": RGBColor(*bg), "ink": RGBColor(*ink), "primary": RGBColor(*primary),
         "secondary": RGBColor(*secondary), "accent": RGBColor(*accent),
         "gray": RGBColor(*gray), "line": RGBColor(*line), "card": RGBColor(*card),
         "deep": RGBColor(*deep), "on_deep": RGBColor(*on_deep),
         "on_deep_dim": RGBColor(*on_deep_dim),
+        "accent_text": RGBColor(*accent_text),
     }
 
 
@@ -55,7 +62,8 @@ THEMES = {
         "palette": _pal((0xFA, 0xFA, 0xF7), (0x1A, 0x1A, 0x1A), (0x1B, 0x2A, 0x4A),
                         (0x2E, 0x7D, 0x6B), (0xE8, 0x83, 0x3A), (0x6B, 0x72, 0x80),
                         (0xD8, 0xD8, 0xD2), (0xFF, 0xFF, 0xFF),
-                        (0x1B, 0x2A, 0x4A), (0xFA, 0xFA, 0xF7), (0xD8, 0xD8, 0xD2)),
+                        (0x1B, 0x2A, 0x4A), (0xFA, 0xFA, 0xF7), (0xD8, 0xD8, 0xD2),
+                        (0xCE, 0x62, 0x1F)),
         "font_zh": "Noto Sans CJK SC",   # 本机可渲染
         "font_en": "Calibri",
     },
@@ -64,7 +72,8 @@ THEMES = {
         "palette": _pal((0xFF, 0xFF, 0xFF), (0x1F, 0x23, 0x28), (0x0F, 0x4C, 0x81),
                         (0x2E, 0x75, 0xB6), (0xED, 0x7D, 0x31), (0x59, 0x59, 0x59),
                         (0xD0, 0xD7, 0xE3), (0xF2, 0xF5, 0xF9),
-                        (0x0F, 0x4C, 0x81), (0xFF, 0xFF, 0xFF), (0xD0, 0xD7, 0xE3)),
+                        (0x0F, 0x4C, 0x81), (0xFF, 0xFF, 0xFF), (0xD0, 0xD7, 0xE3),
+                        (0xCE, 0x62, 0x1F)),
         "font_zh": "微软雅黑",
         "font_en": "Calibri",
     },
@@ -73,7 +82,8 @@ THEMES = {
         "palette": _pal((0x15, 0x17, 0x1C), (0xED, 0xEE, 0xF0), (0x8F, 0xB4, 0xDE),
                         (0x4C, 0xC2, 0xA8), (0xF0, 0x95, 0x4A), (0x9A, 0xA3, 0xAD),
                         (0x33, 0x38, 0x3F), (0x1E, 0x22, 0x2A),
-                        (0x0C, 0x0E, 0x11), (0xED, 0xEE, 0xF0), (0x8A, 0x91, 0x9C)),
+                        (0x0C, 0x0E, 0x11), (0xED, 0xEE, 0xF0), (0x8A, 0x91, 0x9C),
+                        (0xF0, 0x95, 0x4A)),
         "font_zh": "Noto Sans CJK SC",
         "font_en": "Calibri",
     },
@@ -99,7 +109,13 @@ def new_deck(theme="default"):
         t, THEME_NAME = THEMES[theme], theme
     else:
         t, THEME_NAME = theme, theme.get("name", "custom")
-    PALETTE, FONT_ZH, FONT_EN = t["palette"], t["font_zh"], t["font_en"]
+    # 自定义主题的 palette 可缺 accent_text（v1.29.0 前的 11 键写法）：
+    # 回退为 accent 本色，不改调用方传入的 dict。缺失时浅底 accent
+    # 文字对比度由调用方自负，check_pptx 会照常 WARN。
+    palette = t["palette"]
+    if "accent_text" not in palette:
+        palette = {**palette, "accent_text": palette["accent"]}
+    PALETTE, FONT_ZH, FONT_EN = palette, t["font_zh"], t["font_en"]
     prs = Presentation()
     prs.slide_width = Inches(SLIDE_W)   # 必须手动设：默认是 4:3
     prs.slide_height = Inches(SLIDE_H)
@@ -637,7 +653,7 @@ def toc(prs, items, page_no, total, title="目录", targets=None):
     y = BODY_TOP + 0.25
     for i, ((t, d), target) in enumerate(zip(items, resolved), 1):
         add_text(s, MARGIN + 0.3, y, 0.9, 0.6,
-                 [(f"{i:02d}", dict(size=28, color="accent", bold=True))])
+                 [(f"{i:02d}", dict(size=28, color="accent_text", bold=True))])
         box = add_text(s, MARGIN + 1.3, y + 0.02, 7.5, 0.5,
                        [(t, dict(size=22, color="primary", bold=True))])
         if target is not None:
@@ -729,7 +745,7 @@ def cards3(prs, title, cards, page_no, total, kicker=None, icons=None):
                  else "secondary",
                  cutout="card")
         add_text(s, x + 0.3, y + 1.15, cw - 0.6, 1.2,
-                 [(big, dict(size=40, color="accent", bold=True))])
+                 [(big, dict(size=40, color="accent_text", bold=True))])
         add_text(s, x + 0.3, y + 2.6, cw - 0.6, 1.7,
                  [(desc, dict(size=FS_CAPTION + 2, color="gray"))], line_spacing=1.3)
     footer(s, page_no, total)
@@ -925,7 +941,7 @@ def big_number(prs, title, number, unit, desc, page_no, total, kicker=None,
     s = _content_slide(prs)
     bg_fill(s)
     header(s, title, kicker)
-    runs = [[(number, dict(size=size, color="accent", bold=True)),
+    runs = [[(number, dict(size=size, color="accent_text", bold=True)),
              (" " + unit, dict(size=unit_size, color="primary", bold=True))]]
     if size <= 110:
         add_text(s, MARGIN, 2.2, 7.2, 2.2, runs)
@@ -1092,7 +1108,9 @@ def vs_page(prs, title, left, right, page_no, total, kicker=None):
     cw, y, h = 5.72, BODY_TOP + 0.25, 4.55
     for side_i, (label, points) in enumerate((left, right)):
         x = MARGIN + side_i * (cw + 0.56)
-        head_color = "secondary" if side_i == 0 else "accent"
+        # 右栏头用 accent_text 而非 accent：头上压 bg 色 22pt 粗体字，
+        # accent 橙底白字只有 2.6:1（v1.29.0 对比度实测），加深版 ≥3.7:1
+        head_color = "secondary" if side_i == 0 else "accent_text"
         rect(s, x, y, cw, h, fill="card", line="line")
         rect(s, x, y, cw, 0.78, fill=head_color)
         add_text(s, x + 0.3, y + 0.16, cw - 0.6, 0.5,
@@ -1299,7 +1317,7 @@ def timeline_page(prs, title, events, page_no, total, kicker=None):
         cx = x0 + i * step
         lx = min(max(cx - label_w / 2, MARGIN), SLIDE_W - MARGIN - label_w)
         add_text(s, lx, axis_y - 0.62, label_w, 0.42,
-                 [(date, dict(size=18, color="accent", bold=True))],
+                 [(date, dict(size=18, color="accent_text", bold=True))],
                  align=PP_ALIGN.CENTER)
         dot = s.shapes.add_shape(MSO_SHAPE.OVAL, Inches(cx - d / 2),
                                  Inches(axis_y - d / 2), Inches(d), Inches(d))
@@ -1332,7 +1350,8 @@ def quote_page(prs, quote, attribution="", page_no=None, total=None, dark=True):
     dim = "on_deep_dim" if dark else "gray"
     size = 40 if len(quote) <= 60 else (32 if len(quote) <= 100 else 28)
     add_text(s, MARGIN, 0.95, 1.2, 1.5,
-             [("“", dict(size=72, color="accent", bold=True))])
+             [("“", dict(size=72, bold=True,
+                         color="accent" if dark else "accent_text"))])
     add_text(s, MARGIN, 2.15, CONTENT_W, 2.6,
              [(quote, dict(size=size, color=main, bold=True))], line_spacing=1.3)
     if attribution:

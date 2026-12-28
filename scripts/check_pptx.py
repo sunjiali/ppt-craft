@@ -13,6 +13,10 @@ group 子形状全覆盖（v1.26.0：主循环递归展开 group，越界/调色
 xfrm 的 off/ext/chOff/chExt 换算到画布，缩放 group 内图片按换算后
 显示尺寸判 DPI，见 pitfalls §17）/
 图表截断轴（v1.28.0：柱/条形图值轴下限 >0 WARN，折线不报）/
+文本对比度（v1.29.0：WCAG 相对亮度比，普通字 <4.5:1 / 大字
+≥18pt 或 14pt 粗体 <3:1 WARN，只查能确定底色的情形——形状自身
+实色填充、完整垫在文字框下的实色形状、或页/版式/母版实色背景；
+图片/渐变/透明/主题色/部分重叠一律跳过，宁漏报不误报）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
 页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
@@ -54,11 +58,11 @@ BODY_MIN_CHARS = 40    # 判定「正文型段落」的最小字数
 THEME_HEX = {
     "default": {
         "FAFAF7", "1A1A1A", "1B2A4A", "2E7D6B",
-        "E8833A", "6B7280", "D8D8D2", "FFFFFF",
+        "E8833A", "6B7280", "D8D8D2", "FFFFFF", "CE621F",
     },
     "inkblue-windows": {
         "FFFFFF", "1F2328", "0F4C81", "2E75B6",
-        "ED7D31", "595959", "D0D7E3", "F2F5F9",
+        "ED7D31", "595959", "D0D7E3", "F2F5F9", "CE621F",
     },
     "dark": {
         "15171C", "EDEEF0", "8FB4DE", "4CC2A8",
@@ -571,6 +575,225 @@ def check_links(slide, page, fails):
     return total, jumps, external
 
 
+# ---------- 文本对比度（v1.29.0） ----------
+# WCAG 2.x 相对亮度对比度。阈值：普通字 4.5:1，大字（≥18pt，或
+# ≥14pt 且粗体）3:1。只 WARN 不 FAIL：低对比是可读性判断不是文件
+# 损坏（同图片 DPI 口径）。
+# 底色判定宁漏报不误报——只查能确定的情形：
+#   1. 形状自身实色填充（a:solidFill/a:srgbClr 无 alpha）；
+#   2. 文字框无填充时，z 序在其下方、包围盒完整包含文字框的最近
+#      一层不透明形状（卡面/栏头这类垫底矩形——只看页背景会把
+#      「bg 色字压 accent 栏头」误判成 bg 压 bg）；
+#   3. 无垫底形状时页背景：slide → layout → master 的 p:bg 实色。
+# 以下一律跳过不猜：垫底是图片/图表/表格/渐变/图案/半透明（alpha
+# <100%）/主题色（schemeClr 未解析）、垫底形状只与文字框部分重叠
+# （底色不单一）、run 字色非显式 srgbClr、表格单元格无显式填充
+# （表格样式决定底色）。字号未显式时只按大字线 3:1 判（低于它
+# 无论字号都不过）；14–18pt 且粗体未显式时同理。
+CONTRAST_MIN_NORMAL = 4.5
+CONTRAST_MIN_LARGE = 3.0
+CONTRAST_LARGE_PT = 18
+CONTRAST_LARGE_BOLD_PT = 14
+_CONTRAST_TOL = 10000  # EMU ≈0.011in，包含/重叠判定的舍入容差
+
+
+def relative_luminance(hexv):
+    """WCAG 相对亮度：sRGB 通道线性化后按 0.2126/0.7152/0.0722 加权。"""
+    def lin(c):
+        c = c / 255.0
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(hexv[i:i + 2], 16) for i in (0, 2, 4))
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast_ratio(fg_hex, bg_hex):
+    """两实色（RRGGBB 十六进制）的 WCAG 对比度，1:1（同色）到 21:1（黑白）。"""
+    lf, lb = relative_luminance(fg_hex), relative_luminance(bg_hex)
+    hi, lo = max(lf, lb), min(lf, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _srgb_hex_no_alpha(clr_parent):
+    """a:solidFill 元素 → RRGGBB；非 srgbClr 或带 alpha<100% 返回 None。"""
+    if clr_parent is None:
+        return None
+    srgb = clr_parent.find(qn("a:srgbClr"))
+    if srgb is None or not srgb.get("val"):
+        return None
+    alpha = srgb.find(qn("a:alpha"))
+    if alpha is not None:
+        try:
+            if int(alpha.get("val")) < 100000:
+                return None
+        except (TypeError, ValueError):
+            return None
+    return srgb.get("val").upper()
+
+
+def _fill_state(sp_pr):
+    """spPr 的填充状态：("solid", hex) / ("none", None) / ("unknown", None)。
+    无填充元素时看 a:style 的 fillRef——idx>0 表示填充来自形状样式
+    矩阵（主题决定），判 unknown 不猜；无 style 或 idx=0 为 none。"""
+    if sp_pr is None:
+        return "unknown", None
+    for child in sp_pr:
+        tag = child.tag.split("}")[-1]
+        if tag == "solidFill":
+            hexv = _srgb_hex_no_alpha(child)
+            return ("solid", hexv) if hexv else ("unknown", None)
+        if tag == "noFill":
+            return "none", None
+        if tag in ("gradFill", "blipFill", "pattFill", "grpFill"):
+            return "unknown", None
+    return "none", None
+
+
+def _shape_fill_state(shape):
+    """形状填充状态（同 _fill_state 三档）。图片/图表/表格是
+    不透明但底色不可知 → unknown；连接线不是面，不作垫底。"""
+    if shape.shape_type == MSO_SHAPE_TYPE.PICTURE or \
+            getattr(shape, "has_chart", False) or \
+            getattr(shape, "has_table", False):
+        return "unknown", None
+    if shape.shape_type == MSO_SHAPE_TYPE.LINE:
+        return "none", None
+    el = shape._element
+    state, hexv = _fill_state(el.find(qn("p:spPr")))
+    if state == "none":
+        style = el.find(qn("p:style"))
+        if style is not None:
+            fill_ref = style.find(qn("a:fillRef"))
+            if fill_ref is not None and fill_ref.get("idx") not in (None, "0"):
+                return "unknown", None
+    return state, hexv
+
+
+def _bg_hex_of(element):
+    """cSld/p:bg 的实色背景：返回 (有无 p:bg, hex 或 None)。
+    有 p:bg 但非实色 srgb（渐变/图片/主题色引用）→ (True, None)，
+    表示背景被这一层定死但不可知，不再往上层找。"""
+    csld = element.find(qn("p:cSld"))
+    bg = csld.find(qn("p:bg")) if csld is not None else None
+    if bg is None:
+        return False, None
+    bg_pr = bg.find(qn("p:bgPr"))
+    if bg_pr is not None:
+        return True, _srgb_hex_no_alpha(bg_pr.find(qn("a:solidFill")))
+    return True, None
+
+
+def _page_bg_hex(slide):
+    """页背景实色：slide → layout → master 逐层找 p:bg；
+    任一层有 p:bg 即以该层为准（不可知则返回 None 跳过）；
+    三层都无 p:bg 也返回 None——渲染器默认白底只是惯例，不猜。"""
+    for element in (slide._element, slide.slide_layout._element,
+                    slide.slide_layout.slide_master._element):
+        has_bg, hexv = _bg_hex_of(element)
+        if has_bg:
+            return hexv
+    return None
+
+
+def _run_fg_hex(run):
+    """run 显式字色 RRGGBB；未设/主题色/带 alpha 返回 None（跳过）。"""
+    r_pr = run._r.find(qn("a:rPr"))
+    if r_pr is None:
+        return None
+    return _srgb_hex_no_alpha(r_pr.find(qn("a:solidFill")))
+
+
+def _contrast_threshold(size_pt, bold):
+    """该 run 的对比度阈值。大字（≥18pt，或 ≥14pt 粗体）3:1，
+    其余 4.5:1；字号未显式、或 14–18pt 粗体未显式时只能确定
+    「低于 3:1 必不过」，按 3:1 判，宁漏报不误报。"""
+    if size_pt is None:
+        return CONTRAST_MIN_LARGE
+    if size_pt >= CONTRAST_LARGE_PT:
+        return CONTRAST_MIN_LARGE
+    if size_pt >= CONTRAST_LARGE_BOLD_PT:
+        if bold is True:
+            return CONTRAST_MIN_LARGE
+        if bold is None:
+            return CONTRAST_MIN_LARGE
+    return CONTRAST_MIN_NORMAL
+
+
+def _text_bg_hex(shape, bbox, flat, idx, page_bg):
+    """文字形状的实际底色 hex，判不准返回 None。
+    flat 为本页 (shape, bbox, ...) 的 z 序列表，idx 为本形状位置。"""
+    state, hexv = _shape_fill_state(shape)
+    if state == "solid":
+        return hexv
+    if state == "unknown" or bbox is None:
+        return None
+    tol = _CONTRAST_TOL
+    for below, bb, _w, _h in reversed(flat[:idx]):
+        if bb is None:
+            continue
+        b_state, b_hex = _shape_fill_state(below)
+        if b_state == "none":
+            continue
+        contains = (bb[0] <= bbox[0] + tol and bb[1] <= bbox[1] + tol
+                    and bb[2] >= bbox[2] - tol and bb[3] >= bbox[3] - tol)
+        if contains:
+            return b_hex if b_state == "solid" else None
+        overlap_w = min(bb[2], bbox[2]) - max(bb[0], bbox[0])
+        overlap_h = min(bb[3], bbox[3]) - max(bb[1], bbox[1])
+        if overlap_w > tol and overlap_h > tol:
+            return None  # 部分重叠：底色不单一，不猜
+    return page_bg
+
+
+def check_contrast(slide, page, warns, seen):
+    """文本对比度检查（v1.29.0）：命中 WARN 报实测比值与页码，
+    按（页，字色，底色，阈值）去重——同一组合一页只报一次。
+    表格单元格只查显式实色填充的格；图表内部文字不在本检查面
+    （刻度/标签色由 deck_lib 主题保证，实测表见 design-spec）。"""
+    flat = list(_iter_shapes_transformed(slide.shapes))
+    page_bg = _page_bg_hex(slide)
+
+    def judge(tf, bg_hex, where):
+        if bg_hex is None:
+            return
+        for p in tf.paragraphs:
+            for r in p.runs:
+                if not r.text.strip():
+                    continue
+                fg = _run_fg_hex(r)
+                if fg is None:
+                    continue
+                size = r.font.size.pt if r.font.size else None
+                thr = _contrast_threshold(size, r.font.bold)
+                ratio = contrast_ratio(fg, bg_hex)
+                if ratio >= thr:
+                    continue
+                key = (page, fg, bg_hex, thr)
+                if key in seen:
+                    continue
+                seen.add(key)
+                size_desc = (f"{size:g}pt" if size else "字号未显式") + \
+                    ("粗体" if r.font.bold else "")
+                warns.append(
+                    f"p{page}: 文本对比度 {ratio:.2f}:1 < {thr:g}:1"
+                    f"（#{fg} on #{bg_hex}，{size_desc}「{r.text[:12]}」"
+                    f"{where}；WCAG 大字线 3:1 / 普通字线 4.5:1）")
+
+    for idx, (shape, bbox, _w, _h) in enumerate(flat):
+        where = f"（id {shape.shape_id}）"
+        if getattr(shape, "has_table", False) and shape.has_table:
+            for row in shape.table.rows:
+                for cell in row.cells:
+                    tc_pr = cell._tc.find(qn("a:tcPr"))
+                    state, hexv = _fill_state(tc_pr)
+                    if state == "solid":
+                        judge(cell.text_frame, hexv, f"·表格{where}")
+            continue
+        if not getattr(shape, "has_text_frame", False):
+            continue
+        judge(shape.text_frame,
+              _text_bg_hex(shape, bbox, flat, idx, page_bg), where)
+
+
 def check_charts(slide, page, warns):
     """图表截断轴检查（v1.28.0）：柱/条形图值轴下限 >0 → WARN。
 
@@ -911,6 +1134,7 @@ def main():
         fails.append(f"宽高比 {ratio:.3f} 不是 16:9")
 
     color_seen = set()
+    contrast_seen = set()
     anim_effects = 0
     link_total = link_jumps = link_external = 0
     occ_summary = []  # (占用率, 是否关键页)，逐页汇总打印
@@ -920,6 +1144,7 @@ def main():
         check_transition(slide, i, fails)
         anim_effects += check_timing(slide, i, fails)
         check_charts(slide, i, warns)
+        check_contrast(slide, i, warns, contrast_seen)
         lt, lj, le = check_links(slide, i, fails)
         link_total += lt
         link_jumps += lj
