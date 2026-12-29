@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.30.0 — 2026-12-29
+
+Second entrance preset `appear` (BACKLOG item 1):
+`add_entrance(slide, shape, kind="appear", ...)` joins `fade` as the
+only two measured kinds; unknown kinds still raise.
+
+- Spike first, per the one-preset-at-a-time rule: single shape,
+  presetID=1, presetClass=entr, no animEffect (only the
+  `set(style.visibility=visible)` node), checker PASS. Both duration
+  spellings survived LibreOffice round-trip (presetID/presetClass/
+  nodeType kept, spid renumbered in sync); shipped the one with
+  `dur` on the preset cTn — `duration_ms` is the effect slot: the
+  shape appears at slot start, the duration only paces
+  `after_previous` chaining. (Fade keeps its duration on the
+  animEffect cTn; the two spellings differ, do not mix.)
+- All three triggers work for appear; a mixed fade+appear deck
+  (5 effects) round-trips through LibreOffice with every
+  presetID/nodeType/dur/filter intact and renders clean. Fade output
+  is byte-identical to v1.23.0 (timing XML hash measured), and with
+  no animation called both example decks' slide+chart XML hashes
+  are unchanged.
+- Checker: known-preset filter pairing — entr presetID=10 must carry
+  exactly filter=fade, presetID=1 must carry no animEffect;
+  mispairings FAIL (counterexamples: fade+wipe, fade without
+  filter, appear with filter). Unknown presetIDs are structure-only,
+  foreign decks are not false-flagged.
+- pytest 119→121. PowerPoint playback still untested (no PowerPoint
+  on this machine); evidence stays ECMA-376 structure + LibreOffice
+  round-trip, see pitfalls §14.
+
 ## v1.29.0 — 2026-12-28
 
 Text contrast check + `accent_text` palette role (BACKLOG item 1):

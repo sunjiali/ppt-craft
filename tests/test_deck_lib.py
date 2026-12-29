@@ -1114,6 +1114,81 @@ def test_check_timing_illegal_trigger_combos(tmp_path):
         assert needle in r.stdout
 
 
+def test_add_entrance_appear_three_triggers(tmp_path):
+    """appear 档（v1.30.0）：presetID=1、无 animEffect、preset cTn 带
+    dur 作效果槽位；三触发档全通，检查器 PASS 零 WARN。"""
+    prs, s, boxes = _triggers_deck()
+    dl.add_entrance(s, boxes[0], kind="appear")
+    dl.add_entrance(s, boxes[1], kind="appear", trigger="with_previous",
+                    duration_ms=300)
+    t = dl.add_entrance(s, boxes[2], kind="appear",
+                        trigger="after_previous", duration_ms=450)
+    ids = [int(c.get("id")) for c in t.iter(qn("p:cTn"))]
+    # 骨架 2 + click 4（click/hold/preset/set）+ with 2 + after 3（hold/preset/set）
+    assert ids == list(range(1, 12))
+    presets = [c for c in t.iter(qn("p:cTn")) if c.get("presetClass")]
+    assert [c.get("presetID") for c in presets] == ["1", "1", "1"]
+    assert [c.get("nodeType") for c in presets] == [
+        "clickEffect", "withEffect", "afterEffect"]
+    assert [c.get("dur") for c in presets] == ["700", "300", "450"]
+    assert list(t.iter(qn("p:animEffect"))) == []  # appear 无 filter
+    spids = [e.get("spid") for e in t.iter(qn("p:spTgt"))]
+    assert spids == [str(b.shape_id) for b in boxes]  # 每效果只有 set 一处
+    p = str(tmp_path / "appear.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout
+    assert "动画: 3 个 preset 效果" in r.stdout
+    assert "WARN" not in r.stdout
+    assert "结果: PASS" in r.stdout
+
+
+def test_check_timing_preset_filter_pairing(tmp_path):
+    """检查器 presetID↔filter 配对（v1.30.0）：已知档配错 FAIL，
+    未知 presetID 只验结构不判配对（外来 deck 不误杀）。"""
+    # fade 带错 filter / fade 缺 filter / appear 带 filter 均 FAIL
+    def fade_wrong_filter(t):
+        next(t.iter(qn("p:animEffect"))).set("filter", "wipe")
+
+    def fade_no_filter(t):
+        eff = next(t.iter(qn("p:animEffect")))
+        eff.getparent().remove(eff)
+
+    for mutate in (fade_wrong_filter, fade_no_filter):
+        prs, s, boxes = _triggers_deck()
+        dl.add_entrance(s, boxes[0])  # fade
+        mutate(s._element.find(qn("p:timing")))
+        p = str(tmp_path / "bad-pair.pptx")
+        prs.save(p)
+        r = _run_checker(p)
+        assert r.returncode == 1, r.stdout
+        assert "已知配对" in r.stdout
+    prs, s, boxes = _triggers_deck()
+    dl.add_entrance(s, boxes[0], kind="appear")
+    t = s._element.find(qn("p:timing"))
+    preset = [c for c in t.iter(qn("p:cTn")) if c.get("presetClass")][0]
+    eff = preset.makeelement(qn("p:animEffect"),
+                             {"transition": "in", "filter": "fade"})
+    preset.find(qn("p:childTnLst")).append(eff)
+    p = str(tmp_path / "bad-appear.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 1, r.stdout
+    assert "已知配对" in r.stdout
+    # 未知 presetID=99 带任意 filter：结构合法即 PASS，不判配对
+    prs, s, boxes = _triggers_deck()
+    dl.add_entrance(s, boxes[0])
+    t = s._element.find(qn("p:timing"))
+    [c for c in t.iter(qn("p:cTn"))
+     if c.get("presetClass")][0].set("presetID", "99")
+    next(t.iter(qn("p:animEffect"))).set("filter", "wipe")
+    p = str(tmp_path / "unknown-preset.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout
+    assert "结果: PASS" in r.stdout
+
+
 # ---------- chart_page 图表类型扩展（v1.21.0） ----------
 
 def test_chart_page_bar_category_order_and_theme():

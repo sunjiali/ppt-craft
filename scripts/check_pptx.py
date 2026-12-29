@@ -432,6 +432,11 @@ TIMING_NODE_TYPES = {
     "tmRoot", "mainSeq", "interactiveSeq", "clickPar", "withPar",
     "afterPar", "clickEffect", "withEffect", "afterEffect",
 }
+# 已实测进入 preset 的 presetID -> animEffect filter 配对（v1.30.0）：
+# fade=10 须带且只带 filter=fade；appear=1 无 filter（只有 set 置可见）。
+# 只判这两档已知配对——未知 presetID 只验结构不判配对，外来 deck 用了
+# 我们没实测的 preset 不误杀（pitfalls §14 扩档纪律）。
+TIMING_KNOWN_ENTR_FILTERS = {10: "fade", 1: None}
 
 
 def check_timing(slide, page, fails):
@@ -477,6 +482,19 @@ def check_timing(slide, page, fails):
             preset_id = ctn.get("presetID")
             if preset_id is None or not preset_id.isdigit() or int(preset_id) <= 0:
                 fails.append(f"p{page}: presetID={preset_id!r} 不是正整数")
+            elif preset_class == "entr" and \
+                    int(preset_id) in TIMING_KNOWN_ENTR_FILTERS:
+                # 已知档配对：子树 animEffect filter 须与实测配对一致，
+                # 配错（fade 带 wipe、appear 带 filter、fade 缺 filter）
+                # 放映期效果与 preset 名义不符，FAIL。
+                expected = TIMING_KNOWN_ENTR_FILTERS[int(preset_id)]
+                filters = [e.get("filter")
+                           for e in ctn.iter(qn("p:animEffect"))]
+                want = [] if expected is None else [expected]
+                if filters != want:
+                    fails.append(
+                        f"p{page}: presetID={preset_id} 的 animEffect "
+                        f"filter={filters} 与已知配对 {want} 不符")
     for sp_tgt in timing.iter(qn("p:spTgt")):
         spid = sp_tgt.get("spid")
         if spid is None or not spid.isdigit() or int(spid) not in shape_ids:

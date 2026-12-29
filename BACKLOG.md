@@ -7,25 +7,21 @@
 
 ## 待办（按优先级排序）
 
-1. **add_entrance 第二种 preset**（pitfalls §14 残余：只实测了
-   fade，fly/wipe/zoom 等 presetID/filter 对照未逐个验证，
-   API 对未知 kind 报错。演讲型 deck 只一种淡入够用但单调；
-   扩档纪律不变：一次只加一档、实测后才进 API，不凭 preset
-   表批量上。候选优先 appear（presetID=1，最简、无 filter）
-   或 fly-in（presetID=5，方向子型多、风险高）——先 spike
-   探针选一档，探针不过就换档并记录，不硬上）
-   验收：①探针 deck 单形状新 preset 点击触发，check_pptx
-   PASS，LibreOffice 往返 PPTX 后 presetID/presetClass/
-   nodeType/时长保留、spid 同步，结论与树形差异写入
-   pitfalls §14；②`add_entrance(kind=...)` 支持新档，三种
-   trigger 全通，fade 输出与 v1.23.0 逐字节不变；③检查器
-   补 presetID↔filter 配对校验（已知档配错 FAIL，反例；
-   未知 presetID 只验结构不判配对，外来 deck 不误杀）；
-   ④不调用动画时两示例 slide XML 逐字节不变，pytest 新增
-   用例全过；⑤PowerPoint 放映未验边界在 SKILL.md/pitfalls
-   照旧明说，不因多一档而升级证据口径。
+（空——下一轮按调研轮补 3–5 条带验收标准的新条目。）
 
 ## 已完成
+
+- v1.30.0 add_entrance 第二种 preset：appear（先 spike 探针单形状
+  presetID=1/entr/无 filter 只有 set 置可见，check PASS，两种时长
+  写法 LO 往返均保留 presetID/presetClass/nodeType/spid 同步，选
+  preset cTn 带 dur 作效果槽位——形状槽位开始即出现、时长只决定
+  after_previous 接续节奏；`add_entrance(kind="appear")` 三触发档
+  全通、与 fade 混排验证 deck 5 效果 LO 往返全保留渲染目检干净，
+  fade timing XML 与 v1.23.0 逐字节不变；检查器补已知档
+  presetID↔filter 配对（10 须 filter=fade、1 须无 animEffect，
+  配错三反例 FAIL，未知 presetID 只验结构不误杀）；不调用动画时
+  两示例 slide+chart XML 哈希逐字节不变，pytest 119→121，见
+  pitfalls §14；PowerPoint 放映未验边界照旧）
 
 - v1.29.0 check_pptx 文本对比度 WARN（三主题组件字色×底色组合全量
   实测入 design-spec 对比度表：唯一破线为浅色主题 accent 橙压浅底

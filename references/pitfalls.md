@@ -141,7 +141,7 @@
 - 复合图标的「镂空」是底色形状盖上去，不是真布尔挖洞——底面换色
   （卡面/深色页）时镂空色要跟着换，否则露出色块。
 
-## 14. 动画 timing XML：可做，fade 进入已进主线（v1.19.0 spike → v1.20.0 API）
+## 14. 动画 timing XML：可做，fade/appear 进入已进主线（v1.19.0 spike → v1.20.0 API → v1.30.0 appear）
 
 - 现象：python-pptx 没有任何动画 API（比转场更彻底——转场至少只是一个
   元素，动画是整棵 `p:timing` 时间轴）。要给形状加进入动画，只能手写
@@ -190,12 +190,29 @@
   检查：点击步首个效果是 with/after（悬空）、步内第二个
   clickEffect、preset nodeType 非三档均 FAIL（反例在 pytest），
   LO 往返件同样 PASS。
+- v1.30.0 第二档 appear（扩档纪律：先 spike 后进 API，一次一档）：
+  探针单形状 presetID=1、presetClass=entr、无 animEffect、只有
+  set(style.visibility=visible)，check_pptx PASS；两种时长写法
+  （preset cTn 无 dur / 带 dur=700）LibreOffice 往返均保留
+  presetID/presetClass/nodeType 与 spid 同步重编号，选带 dur 版——
+  `duration_ms` 写在 preset cTn 的 dur 上作效果槽位：形状在槽位
+  开始即出现，时长只决定 after_previous 接续节奏（fade 的时长在
+  animEffect cTn 上，preset cTn 无 dur，两档写法不同勿混）。
+  树形差异仅此：appear 效果子树比 fade 少 animEffect 一节
+  （cTn 计数 click 档 4 vs 5），其余骨架/触发档共用同一追加路径，
+  fade 输出与 v1.23.0 逐字节不变（timing XML 哈希实测）。
+  三触发档 + 与 fade 混排验证 deck check PASS 零 WARN，LO 往返
+  5 个效果 presetID/nodeType/dur/filter 全保留、spid 同步，
+  渲染目检干净。检查器新增已知档 presetID↔filter 配对校验：
+  entr presetID=10 须恰带 filter=fade、=1 须无 animEffect，配错
+  FAIL（反例：fade 带 wipe、fade 缺 filter、appear 带 filter）；
+  未知 presetID 只验结构不判配对，外来 deck 不误杀。
 - 验证边界（诚实说明）：**PowerPoint 实机放映未验**（本机无
   PowerPoint），与转场 §11 同级——结构对照 ECMA-376 + LO 往返保留
-  是目前能到的最强证据。只验了 fade 一个 preset；其余 preset
-  （fly/wipe/zoom…）的 presetID/filter 对照表未逐个实测，不许凭表
-  批量上，API 对未知 kind 直接报错。段落级 build（`p:bldLst`）
-  仍未做——后续一次只加一档、每档过检查器正反用例。
+  是目前能到的最强证据。只验了 fade/appear 两个 preset；其余
+  preset（fly/wipe/zoom…）的 presetID/filter 对照表未逐个实测，
+  不许凭表批量上，API 对未知 kind 直接报错。段落级 build
+  （`p:bldLst`）仍未做——后续一次只加一档、每档过检查器正反用例。
 
 ## 15. alt 替代文本：descr 默认是文件名，图表 descr 过不了 LibreOffice（v1.24.0 实测）
 

@@ -1459,12 +1459,16 @@ def apply_transitions(prs, kind="fade", duration_ms=1200):
         set_transition(slide, kind, duration_ms)
 
 
-# ---------- 进入动画（v1.20.0，v1.19.0 spike 收进主线；v1.23.0 触发档） ----------
+# ---------- 进入动画（v1.20.0，v1.19.0 spike 收进主线；v1.23.0 触发档；
+# v1.30.0 第二档 appear） ----------
 
-# kind -> (presetID, animEffect filter)。只收已实测的 fade 一档：其余 preset
-# 的 presetID/filter 对照未逐个验证，不许凭表批量上（pitfalls §14）。
+# kind -> (presetID, animEffect filter)。只收已实测档：fade（v1.19.0
+# spike）与 appear（v1.30.0 spike，presetID=1、无 filter、只有 set
+# 置可见，时长写在 preset cTn 的 dur 上作效果槽位）；其余 preset 的
+# presetID/filter 对照未逐个验证，不许凭表批量上（pitfalls §14）。
 _ENTRANCE_PRESETS = {
     "fade": (10, "fade"),
+    "appear": (1, None),
 }
 
 # trigger -> preset cTn 的 nodeType（ECMA-376 ST_TLTimeNodeType）。
@@ -1534,12 +1538,19 @@ def _append_preset(group_children, alloc_id, shape, preset_id, filter_name,
 
     效果子树（set 置可见 + animEffect 淡入）与 v1.19.0 spike 逐节点一致，
     三种触发档共用，只差 preset cTn 的 nodeType——click 档输出因此与
-    v1.20.0 逐字节一致。
+    v1.20.0 逐字节一致。filter_name=None（appear）时无 animEffect，
+    preset cTn 带 dur=duration_ms 作效果槽位（形状在槽位开始即出现，
+    时长只决定 after_previous 的接续节奏，v1.30.0 spike 实测 LO
+    往返保留该 dur）。
     """
+    preset_attrs = {}
+    if filter_name is None:
+        preset_attrs["dur"] = duration_ms
     preset = _timing_el(
         _timing_el(group_children, "p:par"),
-        "p:cTn", id=alloc_id(), presetID=preset_id, presetClass="entr",
-        presetSubtype=0, fill="hold", grpId=0, nodeType=node_type)
+        "p:cTn", id=alloc_id(), **preset_attrs, presetID=preset_id,
+        presetClass="entr", presetSubtype=0, fill="hold", grpId=0,
+        nodeType=node_type)
     _timing_cond(_timing_el(preset, "p:stCondLst"), 0)
     preset_children = _timing_el(preset, "p:childTnLst")
 
@@ -1552,11 +1563,13 @@ def _append_preset(group_children, alloc_id, shape, preset_id, filter_name,
     attr.text = "style.visibility"
     _timing_el(_timing_el(set_el, "p:to"), "p:strVal", val="visible")
 
-    eff = _timing_el(preset_children, "p:animEffect",
-                     transition="in", filter=filter_name)
-    eff_bhvr = _timing_el(eff, "p:cBhvr")
-    _timing_el(eff_bhvr, "p:cTn", id=alloc_id(), dur=duration_ms)
-    _timing_el(_timing_el(eff_bhvr, "p:tgtEl"), "p:spTgt", spid=shape.shape_id)
+    if filter_name is not None:
+        eff = _timing_el(preset_children, "p:animEffect",
+                         transition="in", filter=filter_name)
+        eff_bhvr = _timing_el(eff, "p:cBhvr")
+        _timing_el(eff_bhvr, "p:cTn", id=alloc_id(), dur=duration_ms)
+        _timing_el(_timing_el(eff_bhvr, "p:tgtEl"), "p:spTgt",
+                   spid=shape.shape_id)
 
 
 def _last_click_step(seq_children):
@@ -1591,13 +1604,17 @@ def add_entrance(slide, shape, kind="fade", duration_ms=700, trigger="click"):
     """给 slide 上的 shape 加一个进入动画，返回该页的 p:timing 元素。
 
     python-pptx 没有动画 API，直接手写 p:timing 时间轴（结构与验证边界
-    见 pitfalls §14）。kind 只支持已实测的 "fade"（presetID=10、
-    animEffect filter=fade），其余 kind 直接报错，不凭 preset 表猜。
+    见 pitfalls §14）。kind 只支持已实测两档："fade"（presetID=10、
+    animEffect filter=fade，淡入）与 "appear"（presetID=1、无 filter、
+    点击即出现，v1.30.0），其余 kind 直接报错，不凭 preset 表猜。
+    appear 的 duration_ms 是效果槽位时长（写在 preset cTn 的 dur 上）：
+    形状在槽位开始即出现，时长只影响 after_previous 的接续节奏；
+    fade 的 duration_ms 是淡入时长。
     trigger 三档（v1.23.0）： "click" 点击触发（默认，新开一个点击步）；
     "with_previous" 与上一效果同时开始（挂进上一效果所在的并行组）；
     "after_previous" 上一效果结束后自动接续（同一点击步内新开并行组，
     不用再点）。with/after 要求本页已有前置效果（先有一次 click 调用），
-    否则报错，不生成悬空的 with/after。duration_ms 为淡入时长（正整数毫秒）。
+    否则报错，不生成悬空的 with/after。duration_ms 为正整数毫秒。
 
     同页多次调用合并进同一棵 timing 树，cTn id 从已有最大值续排、页内
     唯一。页上已有 timing（本函数或外来工具写的）时只追加、绝不覆盖
