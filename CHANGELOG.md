@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.30.1 — 2026-12-30
+
+Research round (BACKLOG was empty after v1.30.0): queue refilled
+with five acceptance-gated items, docs only — no code, layout, or
+example changes.
+
+1. `chart_page(kind="stacked_bar")` — design-spec recommends
+   stacked bars (≤4 segments) for composition over pie charts, but
+   the API only has column/bar/line. Spike first (category order,
+   legend order, in-segment label position/color), series >4
+   raises, truncated-axis WARN applies, default-kind output
+   byte-identical.
+2. `check_pptx` text-box overlap WARN — overlap is the top render
+   defect yet the checker only measures density union, which
+   overlap actually lowers. Threshold calibrated on all-layout
+   decks ×3 themes with zero new WARN; intentional overlays
+   (VS badge, image_full title bar) exempted by written rule,
+   never by silent shape-name allowlist.
+3. `check_pptx` table-cell text-overflow WARN — the main loop
+   skips `est_overflow` for tables entirely, so long text in a
+   narrow column warns nowhere. Same width model as
+   `est_overflow`, merged cells handled or explicitly skipped,
+   one hit page cross-checked against LibreOffice render.
+4. Paragraph-level build (`p:bldLst`) spike → API decision —
+   the last §14 residual; bullet-by-bullet reveal is the common
+   presentation animation and `bullets` shapes give callers no
+   handles to animate. Spike verdict gates the API; a negative
+   spike closes the item with evidence only.
+5. Group flip/rot checker geometry render verification — §17
+   flip/rot branches are ECMA-376 semantics only, never
+   render-measured. Probe deck (flipH/flipV/rot 90°/180°/
+   flip+scale) measured against LibreOffice render; mismatched
+   branches get fixed with regression tests, not documented away.
+
 ## v1.30.0 — 2026-12-29
 
 Second entrance preset `appear` (BACKLOG item 1):
