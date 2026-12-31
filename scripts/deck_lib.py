@@ -776,7 +776,38 @@ _CHART_KINDS = {
     "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
     "bar": XL_CHART_TYPE.BAR_CLUSTERED,
     "line": XL_CHART_TYPE.LINE_MARKERS,
+    "stacked_bar": XL_CHART_TYPE.BAR_STACKED,
 }
+
+
+def _rel_luminance(rgb):
+    """WCAG 相对亮度（与 check_pptx 对比度检查同口径）。"""
+    def lin(c):
+        c = c / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _segment_label_color(fill_key):
+    """堆积条段内标签色（v1.31.0）：在 ink/on_deep/bg 三候选里按
+    WCAG 对比度对该段填充取最高者，返回 PALETTE 键。
+
+    段内标签压在系列填充上，固定 ink 在深色段上不可读（探针实测
+    ink on primary 仅 1.22:1）。三候选覆盖三主题：浅色主题靠
+    on_deep（浅字压深段）/ ink（深字压 accent 段），暗色主题系列
+    填充偏亮、ink/on_deep 同为浅字，靠 bg（深字）兜底。常用四色
+    primary/secondary/accent/gray 三主题实测最低 4.62:1（默认
+    gray 段），均过普通字 4.5 线；冷门填充（如 accent_text 段
+    3.90–4.47:1）取三候选最高，仍可能不过线，选色时留意。"""
+    fill_l = _rel_luminance(PALETTE[fill_key])
+
+    def ratio(key):
+        cand_l = _rel_luminance(PALETTE[key])
+        hi, lo = max(fill_l, cand_l), min(fill_l, cand_l)
+        return (hi + 0.05) / (lo + 0.05)
+
+    return max(("ink", "on_deep", "bg"), key=ratio)
 
 
 def _validate_chart_value_options(value_format, axis_min, axis_max,
@@ -806,7 +837,15 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     """原生图表 + 右侧注解。series=[(系列名, [数值], PALETTE键)]
 
     kind：column（默认，竖柱）/ bar（横条，类目名长时用）/ line
-    （带标记点折线，时间序列趋势用）；未知 kind 报错且不建页。
+    （带标记点折线，时间序列趋势用）/ stacked_bar（横向堆积条，
+    看构成用，design-spec 图表节推荐优先于饼图）；未知 kind 报错
+    且不建页。stacked_bar 系列即段、≤4 段（规范上限进守卫，>4
+    报错不建页，先合并小项为「其他」）；段序/图例序与传入一致
+    （探针实测图例不倒置，pitfalls §6.8），数据标签段内居中
+    （CENTER）、标签色逐段按对比度选（_segment_label_color）；
+    段太窄时标签会溢出段宽压到相邻段，目检留意。value_format/
+    axis_* 与其他 kind 同语义，axis_min>0 同样是截断轴会被
+    check_pptx WARN（条长编码总量）。
     图表内部元素全部跟随当前主题（v1.14.0）：刻度标签/图例/轴标题/
     数据标签 = ink，轴线 = gray，主网格线 = line。浅色主题下与渲染器
     默认观感一致（深字 + 灰轴 + 浅网格），暗色主题下不再黑字压深底。
@@ -830,7 +869,11 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
     """
     if kind not in _CHART_KINDS:
         raise ValueError(
-            f"kind 须为 column/bar/line 之一，收到 {kind!r}")
+            f"kind 须为 column/bar/line/stacked_bar 之一，收到 {kind!r}")
+    if kind == "stacked_bar" and len(series) > 4:
+        raise ValueError(
+            f"stacked_bar 段数须 ≤4（design-spec 图表节），收到 "
+            f"{len(series)} 段；先把小项合并为「其他」")
     _validate_alt(alt)
     _validate_chart_value_options(value_format, axis_min, axis_max,
                                   axis_major)
@@ -846,7 +889,9 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
                             Inches(gx), Inches(gy), Inches(gw), Inches(gh), cd)
     _set_alt(gf, alt)
     chart = gf.chart
-    if kind == "bar":
+    if kind in ("bar", "stacked_bar"):
+        # stacked_bar 同 bar：默认首类目在底，倒序修正同 §6.6
+        # （v1.31.0 探针实测，见 pitfalls §6.8）
         chart.category_axis.reverse_order = True
         crosses = chart.value_axis._element.find(qn("c:crosses"))
         if crosses is not None:
@@ -910,9 +955,16 @@ def chart_page(prs, title, categories, series, notes, page_no, total,
         if value_format is not None:
             dl.number_format = value_format
             dl.number_format_is_linked = False
-        _chart_font(dl.font)
-        dl.position = (XL_LABEL_POSITION.ABOVE if kind == "line"
-                       else XL_LABEL_POSITION.OUTSIDE_END)
+        if kind == "stacked_bar":
+            # 段内居中 + 标签色逐段按对比度选（v1.31.0）：OUTSIDE_END
+            # 对堆积条无段外语义，LO 渲染也落段内，显式 CENTER
+            # 才与 PowerPoint 语义一致；固定 ink 压深色段不可读
+            _chart_font(dl.font, color=_segment_label_color(ckey))
+            dl.position = XL_LABEL_POSITION.CENTER
+        else:
+            _chart_font(dl.font)
+            dl.position = (XL_LABEL_POSITION.ABOVE if kind == "line"
+                           else XL_LABEL_POSITION.OUTSIDE_END)
     nx = MARGIN + 8.0
     add_text(s, nx, BODY_TOP + 0.35, CONTENT_W - 8.0, 0.5,
              [("怎么看", dict(size=FS_BODY, color="primary", bold=True))])

@@ -70,6 +70,31 @@
   口径见 design-spec 图表节。PowerPoint 对格式串的解释未实机验
   （本机无 PowerPoint），格式串均为 Excel 标准写法。
 
+## 6.8 堆积条段内标签与图例序（v1.31.0 探针实测）
+- 现象：`BAR_STACKED` 类目默认仍首类目在底（同 §6.6），倒序修正
+  （reverse_order + valAx crosses=max）同样有效、数值刻度回下方；
+  但 §6.6 的图例倒置在堆积条**不复现**——探针四段图例甲乙丙丁
+  自左向右与传入/段序一致（LibreOffice 渲染实测）。PowerPoint
+  图例序未实机验，按 OOXML 系列序应与传入一致。
+- 标签位置：`OUTSIDE_END` 对堆积条无段外语义，LO 渲染直接落
+  段内居中，与 `CENTER` 看不出区别；显式写 `CENTER` 才与
+  PowerPoint 语义对齐，不要靠渲染器兜底。
+- 标签颜色：段内标签压系列填充，固定 ink 压 primary 段只有
+  1.22:1（探针页墨字压深蓝段不可读）。做法：逐段在 ink/on_deep/
+  bg 三候选里按 WCAG 对比度取最高（`_segment_label_color`）——
+  浅色主题 on_deep 压深段、ink 压 accent 段，暗色主题系列填充
+  偏亮、ink/on_deep 同为浅字（1.86–2.20:1），靠 bg 深字兜底；
+  常用四色 primary/secondary/accent/gray 三主题实测最低
+  4.62:1，过普通字 4.5 线。冷门填充 accent_text 段最高也只有
+  3.90–4.47:1，选色时避开。
+- 窄段残余：段占比约 3% 时段内标签宽于段本身，溢出压相邻段/
+  被段边裁切（验证 deck 实测）；8% 段可容纳。段太窄先合并为
+  「其他」，或把数值写进注解，不要指望标签自动外移——原生
+  堆积条没有这种布局。
+- 守卫与检查：段数 >4 报错不建页（规范上限）；截断轴 WARN 对
+  堆积条生效（条长编码总量，check_pptx 的 BAR 判定覆盖
+  BAR_STACKED，有回归用例）。
+
 ## 7. 主题色漂移
 - 现象：用 `MSO_THEME_COLOR` 或不设色，换个 PowerPoint 主题整套配色变样；
   或每页手写色值写出五种蓝。

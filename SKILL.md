@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.30.1
+version: 1.31.0
 license: MIT
 ---
 
@@ -82,6 +82,10 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
   `"#,##0"` 或 `'0.0,,"M"'`，格式同时作用于数据标签与值轴刻度；
   柱/条形图 `axis_min>0` 是截断轴，check_pptx 会 WARN，须自觉选择
   并在注解/备注说明（折线不报），口径见 design-spec 图表节。
+  看构成用 `chart_page(kind="stacked_bar")` 横向堆积条（v1.31.0，
+  优先于饼图）：系列即段、≤4 段（>4 报错，先合并小项为「其他」），
+  段序/图例序与传入一致，数据标签段内居中且标签色逐段按对比度
+  自动选；段占比太小（约 <5%）标签会溢出段宽，目检留意。
 - 主题：`new_deck(theme=...)` 选预设——`default`（默认，墨蓝+Noto Sans CJK）/
   `inkblue-windows`（微软雅黑+深蓝，给 Windows 交付）/`dark`（深底浅字）。
   主题 = 一组配色 + 中英文字体，组件全部从主题取色取字体；无参调用与旧版

@@ -1341,6 +1341,100 @@ def test_checker_warns_on_truncated_bar_axis_not_line(tmp_path):
             (kind, axis_min, r.stdout)
 
 
+# ---------- chart_page 堆积条 stacked_bar（v1.31.0） ----------
+
+def test_chart_page_stacked_bar_order_labels_and_theme():
+    """stacked_bar：BAR_STACKED 原生类型、类目倒序修正同 bar
+    （reverse_order + crosses=max，探针实测默认首类目在底）；
+    系列（段）顺序与传入一致；数据标签段内居中 CENTER，标签色
+    逐段按对比度选——默认主题 primary/secondary/gray 段浅字
+    on_deep、accent 段深字 ink（固定 ink 压 primary 仅 1.22:1）。"""
+    prs = dl.new_deck()
+    s = dl.chart_page(prs, "构成以首段为主", ["第一类目", "第二类目"],
+                      [("甲段", [0.45, 0.30], "primary"),
+                       ("乙段", [0.25, 0.35], "secondary"),
+                       ("丙段", [0.20, 0.20], "accent"),
+                       ("丁段", [0.10, 0.15], "gray")],
+                      ["注解"], 1, 1, kind="stacked_bar",
+                      value_format="0%", axis_min=0, axis_max=1,
+                      axis_major=0.25)
+    ch = _chart_of(s)
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
+    assert ch.chart_type == XL_CHART_TYPE.BAR_STACKED
+    assert ch.category_axis.reverse_order is True
+    crosses = ch.value_axis._element.find(qn("c:crosses"))
+    assert crosses is not None and crosses.get("val") == "max"
+    assert [ser.name for ser in ch.series] == ["甲段", "乙段", "丙段", "丁段"]
+    assert ch.has_legend is True
+    expect_label = {"primary": "on_deep", "secondary": "on_deep",
+                    "accent": "ink", "gray": "on_deep"}
+    for ser, ckey in zip(ch.series,
+                         ("primary", "secondary", "accent", "gray")):
+        assert str(ser.format.fill.fore_color.rgb) == str(dl.PALETTE[ckey])
+        assert ser.data_labels.position == XL_LABEL_POSITION.CENTER
+        assert str(ser.data_labels.font.color.rgb) == \
+            str(dl.PALETTE[expect_label[ckey]])
+        assert ser.data_labels.number_format == "0%"
+    va = ch.value_axis
+    assert va.tick_labels.number_format == "0%"
+    assert va.minimum_scale == 0 and va.maximum_scale == 1
+    assert va.major_unit == 0.25
+
+
+def test_chart_page_stacked_bar_over_four_segments_raises_without_slide():
+    """规范上限 ≤4 段进守卫：5 段报错且不建页；恰好 4 段可建。"""
+    prs = dl.new_deck()
+    five = [(f"段{i}", [0.2], "secondary") for i in range(5)]
+    with pytest.raises(ValueError, match="≤4"):
+        dl.chart_page(prs, "标题", ["A"], five, ["注解"], 1, 1,
+                      kind="stacked_bar")
+    assert len(prs.slides._sldIdLst) == 0     # 报错不建页
+    dl.chart_page(prs, "四段构成看得清", ["A"], five[:4], ["注解"],
+                  1, 1, kind="stacked_bar")
+    assert len(prs.slides._sldIdLst) == 1
+
+
+def test_segment_label_color_contrast_all_themes():
+    """标签色三候选（ink/on_deep/bg）取对比度最高：常用四色
+    primary/secondary/accent/gray 在三主题下实测均 ≥4.5:1；
+    暗色主题系列填充偏亮、靠 bg 深字兜底（ink/on_deep 同为浅字，
+    只有 1.86–2.20:1）。"""
+    def ratio(a, b):
+        la, lb = dl._rel_luminance(a), dl._rel_luminance(b)
+        hi, lo = max(la, lb), min(la, lb)
+        return (hi + 0.05) / (lo + 0.05)
+
+    for theme in ("default", "inkblue-windows", "dark"):
+        dl.new_deck(theme=theme)
+        for ckey in ("primary", "secondary", "accent", "gray"):
+            label = dl._segment_label_color(ckey)
+            assert label in ("ink", "on_deep", "bg")
+            assert ratio(dl.PALETTE[label], dl.PALETTE[ckey]) >= 4.5, \
+                (theme, ckey, label)
+        if theme == "dark":
+            assert dl._segment_label_color("primary") == "bg"
+    dl.new_deck()     # 复位默认主题，不污染后续用例
+
+
+def test_checker_warns_on_truncated_stacked_bar_axis(tmp_path):
+    """堆积条条长编码总量：axis_min>0 同样截断轴 WARN（chart_type
+    含 BAR 的既有判定覆盖 BAR_STACKED）；axis_min=0 不报。"""
+    for axis_min, expect_warn in ((0.1, True), (0, False)):
+        prs = dl.new_deck()
+        s = dl.chart_page(prs, "堆积条截断同样误导", ["甲类", "乙类"],
+                          [("甲段", [0.6, 0.5], "primary"),
+                           ("乙段", [0.4, 0.5], "accent")],
+                          ["注解"], 1, 1, kind="stacked_bar",
+                          value_format="0%", axis_min=axis_min,
+                          axis_max=1)
+        dl.add_notes(s, "备注：值轴下限为自觉选择，理由写在这里。")
+        p = str(tmp_path / f"stacked-{axis_min}.pptx")
+        prs.save(p)
+        r = _run_checker(p)
+        assert r.returncode == 0, r.stdout
+        assert ("（截断轴" in r.stdout) is expect_warn, (axis_min, r.stdout)
+
+
 # ---------- 图片有效 DPI / 拉伸检查（v1.22.0） ----------
 
 def test_picture_quality_unit_thresholds_and_crop():

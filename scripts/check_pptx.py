@@ -12,7 +12,8 @@ group 子形状全覆盖（v1.26.0：主循环递归展开 group，越界/调色
 文本/表格检查对子形状同样生效；子形状坐标是子坐标系值，须按 grpSpPr
 xfrm 的 off/ext/chOff/chExt 换算到画布，缩放 group 内图片按换算后
 显示尺寸判 DPI，见 pitfalls §17）/
-图表截断轴（v1.28.0：柱/条形图值轴下限 >0 WARN，折线不报）/
+图表截断轴（v1.28.0：柱/条形图值轴下限 >0 WARN，折线不报；
+v1.31.0 堆积条同判——chart_type 含 BAR 即覆盖 BAR_STACKED）/
 文本对比度（v1.29.0：WCAG 相对亮度比，普通字 <4.5:1 / 大字
 ≥18pt 或 14pt 粗体 <3:1 WARN，只查能确定底色的情形——形状自身
 实色填充、完整垫在文字框下的实色形状、或页/版式/母版实色背景；
@@ -818,7 +819,9 @@ def check_charts(slide, page, warns):
     条长编码数值，下限不为 0 时条长比不再等于数值比，差距被视觉
     放大——可以是自觉选择（如只看增量区间），但必须被看见并在
     注解/备注说明，口径见 design-spec。只 WARN 不 FAIL。折线图
-    位置编码、下限不为 0 是常规做法，不报。group 内图表同等检查；
+    位置编码、下限不为 0 是常规做法，不报。堆积条（BAR_STACKED，
+    v1.31.0）条长编码总量、下限 >0 同样误导，chart_type 含 BAR
+    的判定天然覆盖，有回归用例钉住。group 内图表同等检查；
     读不出值轴的外来图表跳过不猜。"""
     for shape, _bbox, _w, _h in _iter_shapes_transformed(slide.shapes):
         if not (getattr(shape, "has_chart", False) and shape.has_chart):

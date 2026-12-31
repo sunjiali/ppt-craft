@@ -7,23 +7,7 @@
 
 ## 待办（按优先级排序）
 
-1. **chart_page 堆积条 kind="stacked_bar"（构成图）**
-   - 为什么：design-spec 图表节明文「看构成→堆积条（≤4 段）优先于
-     饼图」，但 chart_page 只有 column/bar/line——规范推荐的图型
-     API 做不出来，调用方只能手拼或退回饼图/假图表。
-   - 验收：先 spike 探针（原生 BAR_STACKED 一页多系列，类目顺序、
-     图例顺序、段内数据标签位置三件事 LO 渲染实测后再定 API，
-     参照 §6.6 横条倒序与图例倒置两个已知坑）；系列 >4 报错不建页
-     （规范上限进守卫）；段内标签颜色须在各系列填充上可读（实测
-     对比度或 LO 目检二选一写明，不许默认 ink 糊在深色段上）；
-     value_format/axis_* 与既有 kind 同语义复用，检查器截断轴 WARN
-     对 stacked_bar 生效（条长编码总量，下限 >0 同样误导）；
-     默认 kind 两示例 slide+chart XML 哈希逐字节不变；验证 deck
-     check PASS 零 WARN + LO 渲染目检（段序/标签/图例与传入一致）；
-     pytest 新增守卫与读回用例；结论与残余（如图例倒置是否复现）
-     入 pitfalls §6 与 design-spec 图表节。
-
-2. **check_pptx 文本框重叠 WARN**
+1. **check_pptx 文本框重叠 WARN**
    - 为什么：重叠是渲染目检的头号硬伤（pitfalls §9），但机器面
      只有密度并集——两个文本框互相压字、占用率反而更低，检查器
      全盲；每次靠眼睛逐页找。
@@ -37,7 +21,7 @@
      卡面不命中；三主题全版式 deck 与两示例零新增 WARN（标定
      不过就调阈值/规则，不许给示例开特例）；pytest 正反用例。
 
-3. **check_pptx 表格单元格文本溢出 WARN**
+2. **check_pptx 表格单元格文本溢出 WARN**
    - 为什么：主循环对表格只查字号/ea/残留（check_text_frame），
      est_overflow 对表格整段跳过——长文本塞窄列、行高被撑爆或
      截断，生成侧与检查侧都无人警告（pitfalls §3 的表格版）。
@@ -50,7 +34,7 @@
      LO 渲染对照一例命中页（估算说溢出、渲染确实挤/截）；
      pytest 正反用例；口径入 design-spec 表格节。
 
-4. **段落级 build 动画 spike（p:bldLst）→ 结论定 API**
+3. **段落级 build 动画 spike（p:bldLst）→ 结论定 API**
    - 为什么：pitfalls §14 明记「段落级 build（p:bldLst）仍未做」；
      演讲型 deck 最常用的动画是要点逐条出现，现在只能逐形状
      add_entrance，而 bullets 的标记/小标题/正文是三个形状、
@@ -67,7 +51,7 @@
      渲染目检、pytest 正反用例；PowerPoint 放映未验边界照旧
      明示。
 
-5. **group flip/rot 检查器几何渲染实测补齐**
+4. **group flip/rot 检查器几何渲染实测补齐**
    - 为什么：§17 坐标换算的 flipH/flipV/rot 分支按 ECMA-376
      语义实现、pytest 只覆盖缩放与嵌套，flip/rot 未经渲染实测
      ——外来 deck 带翻转/旋转 group 时越界/DPI/重叠判定可能
@@ -82,6 +66,20 @@
      §17 验证边界（哪几档已渲染实测、哪几档仍是语义推断）。
 
 ## 已完成
+
+- v1.31.0 chart_page 堆积条 kind="stacked_bar"（构成图：先 spike
+  探针四页——类目默认倒序同 bar、reverse_order+crosses=max 修正
+  有效，图例倒置不复现（甲乙丙丁与传入/段序一致），OUTSIDE_END
+  在 LO 也落段内故显式 CENTER，固定 ink 压 primary 段仅 1.22:1；
+  段内标签色逐段在 ink/on_deep/bg 三候选按 WCAG 对比度取最高，
+  常用四色 primary/secondary/accent/gray 三主题实测最低 4.62:1，
+  暗色主题靠 bg 深字兜底；系列 >4 报错不建页；value_format/axis_*
+  同语义复用，检查器截断轴 WARN 对 stacked_bar 生效（BAR 判定
+  覆盖 BAR_STACKED，回归用例钉住）；默认 kind 两示例 slide+chart
+  XML 哈希逐字节不变，验证 deck（占比四段/计数三段/3% 窄段）+
+  暗色一页 check PASS 零 WARN、LO 渲染目检段序/标签/图例与传入
+  一致，pytest 121→125，见 pitfalls §6.8；残余：段占比约 3% 标签
+  溢出段宽（8% 可容纳）、PowerPoint 图例序未实机验）
 
 - v1.30.0 add_entrance 第二种 preset：appear（先 spike 探针单形状
   presetID=1/entr/无 filter 只有 set 置可见，check PASS，两种时长

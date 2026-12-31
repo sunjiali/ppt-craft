@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.31.0 — 2026-12-31
+
+Stacked bars for composition (BACKLOG item 1):
+`chart_page(..., kind="stacked_bar")` — the chart type design-spec
+already recommended over pie charts (≤4 segments) is now in the API.
+
+- Spike first (4 probe pages, LibreOffice render): category order
+  defaults reversed exactly like `bar`, and the same
+  `reverse_order` + valAx `crosses=max` fix restores input order
+  with value labels below. The §6.6 legend inversion does **not**
+  reproduce for stacked bars — legend reads in input/segment order.
+  `OUTSIDE_END` has no outside for a stack (LibreOffice renders it
+  in-segment), so labels are explicitly `CENTER`.
+- In-segment label color is chosen per segment by WCAG contrast
+  among `ink`/`on_deep`/`bg` (fixed ink on the primary segment
+  measured 1.22:1, unreadable). The usual four fills
+  (primary/secondary/accent/gray) measure ≥4.62:1 across all three
+  themes; dark theme relies on `bg` (dark text on its light fills).
+- Guard: more than 4 series raises before any slide is created.
+  `value_format`/`axis_*` reuse the same semantics, and the
+  checker's truncated-axis WARN covers stacked bars (bar length
+  encodes the total) — pinned by a regression test.
+- Default-kind output unchanged: both example decks' slide+chart
+  XML hashes byte-identical after rebuild, examples check PASS
+  zero WARN. Verification decks (4-segment %, 3-segment counts,
+  3%-narrow-segment page, dark-theme page) check PASS zero WARN
+  and render clean in LibreOffice — segment/label/legend order
+  matches input. pytest 121 → 125. See pitfalls §6.8.
+- Residual: a ~3% segment's label overflows the segment width
+  (8% fits) — merge small items into "其他" or put the number in
+  the notes; PowerPoint legend order not machine-verified.
+
 ## v1.30.1 — 2026-12-30
 
 Research round (BACKLOG was empty after v1.30.0): queue refilled
