@@ -10,7 +10,7 @@ description: >-
   PPTX and wants the file itself, not just an outline. For talk-first
   narrative design (AST outline, per-page media decisions, post-render
   演讲体检), use humanize-ppt first — see 分工 below.
-version: 1.31.0
+version: 1.32.0
 license: MIT
 ---
 
@@ -176,7 +176,10 @@ PowerPoint 里继续改）。其余路线按场景切换，完整对比见 `refe
    WCAG 相对亮度比，普通字 <4.5:1 / 大字 ≥18pt 或 14pt 粗体
    <3:1 WARN 报实测比值与页码；只查能确定底色的情形——形状自身
    实色填充、完整垫在文字框下的实色形状、页/版式/母版实色背景，
-   图片/渐变/半透明/主题色/部分重叠跳过不猜，见 pitfalls §18）、标题行数（内容页标题估算
+   图片/渐变/半透明/主题色/部分重叠跳过不猜，见 pitfalls §18）、文本框重叠
+   （v1.32.0：同页双文本形状包围盒交叠 >较小框 30% WARN 报两 id+占比，
+   阈值三主题全版式标定、合法名义框最大交叠 25%；文字压无字卡面/标题条/图
+   不报，见 pitfalls §19）、标题行数（内容页标题估算
    >2 行 WARN——action title 上限两行，见 design-spec 可检查化口径）、
    标题质量（内容页标题有效字数 ≤6 字 →「标题过短」WARN，既无动词性词
    又无量化数字 →「缺少动词/量化数字」WARN；结构页标题「目录/大纲/议程/

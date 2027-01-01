@@ -2103,3 +2103,131 @@ def test_components_zero_contrast_warn(theme):
     for i, slide in enumerate(prs.slides, 1):
         chk.check_contrast(slide, i, warns, seen)
     assert warns == [], (theme, warns)
+
+
+# ---------- 文本框重叠 WARN（v1.32.0） ----------
+
+def test_overlap_ratio_known_values():
+    """交叠占比口径：同框 1、错开半框 0.5、相切/相邻 0、
+    小框整框落进大框 1（按较小框算，不是按大框）。"""
+    chk = _load_checker()
+    a = (0, 0, 100, 100)
+    assert chk.overlap_ratio(a, a) == 1.0
+    assert chk.overlap_ratio(a, (0, 50, 100, 150)) == 0.5
+    assert chk.overlap_ratio(a, (0, 100, 100, 200)) == 0.0   # 相切不算压
+    assert chk.overlap_ratio(a, (200, 0, 300, 100)) == 0.0
+    assert chk.overlap_ratio(a, (10, 10, 30, 30)) == 1.0     # 小标签落进大框
+    assert chk.overlap_ratio(a, (0, 0, 0, 100)) == 0.0       # 零面积不猜
+
+
+def test_checker_text_overlap_counterexample_and_skips(tmp_path):
+    """端到端反例：两标题框错开半框高（交叠 50%）命中一条 WARN
+    报两 id+占比；相邻不交叠、文字压无字卡面、文字压图三处不命中；
+    group 子文本框压顶层标题（走仿射变换几何）命中。只 WARN 不 FAIL。"""
+    chk = _load_checker()
+    prs = dl.new_deck()
+    s = dl.blank(prs)
+    dl.bg_fill(s)
+    dl.add_text(s, 0.67, 0.5, 8, 0.8,
+                [("第一个标题框", dict(size=32, bold=True))])
+    dl.add_text(s, 0.67, 0.9, 8, 0.8,
+                [("第二个标题框压上来", dict(size=32, bold=True))])
+    dl.add_text(s, 0.67, 2.2, 8, 0.5,
+                [("相邻不交叠甲", dict(size=20))])
+    dl.add_text(s, 0.67, 2.7, 8, 0.5,
+                [("相邻不交叠乙", dict(size=20))])
+    dl.rect(s, 0.67, 3.6, 5, 1.2, fill="card", line="line")
+    dl.add_text(s, 0.97, 3.9, 4, 0.5,
+                [("文字压无字卡面", dict(size=20))])
+    img = _make_img(tmp_path, "o.png", 800, 400)
+    dl.add_image_cover(s, img, 6.5, 3.6, 5, 1.2)
+    dl.add_text(s, 6.8, 3.9, 4, 0.5,
+                [("文字压图", dict(size=20, color="on_deep"))])
+    dl.add_notes(s, "重叠反例页。\n时长提示：验证页。")
+    warns = []
+    chk.check_text_overlap(s, 1, warns)
+    assert len(warns) == 1, warns
+    assert "文本框重叠" in warns[0] and "50%" in warns[0]
+    assert "第一个标题框" in warns[0] and "第二个标题框" in warns[0]
+    # group 子形状：子文本框与顶层标题整框重合，换算后须命中
+    s2 = dl.blank(prs)
+    dl.bg_fill(s2)
+    dl.add_text(s2, 0.67, 0.5, 8, 0.8,
+                [("顶层标题", dict(size=32, bold=True))])
+    inner = dl.add_text(s2, 0.67, 0.5, 8, 0.8,
+                        [("group内标题", dict(size=32, bold=True))])
+    anchor = dl.rect(s2, 11.5, 6.5, 0.5, 0.5, fill="secondary")
+    s2.shapes.add_group_shape([inner, anchor])
+    dl.add_notes(s2, "group 重叠页。\n时长提示：验证页。")
+    warns2 = []
+    chk.check_text_overlap(s2, 2, warns2)
+    assert len(warns2) == 1 and "100%" in warns2[0], warns2
+    p = str(tmp_path / "overlap.pptx")
+    prs.save(p)
+    r = _run_checker(p)
+    assert r.returncode == 0, r.stdout       # 只 WARN 不 FAIL
+    assert r.stdout.count("文本框重叠") == 2
+
+
+@pytest.mark.parametrize("theme", ["default", "inkblue-windows", "dark"])
+def test_all_layouts_zero_text_overlap_warn(theme, tmp_path):
+    """三主题全版式 deck（25 页，含 kicker/图标/四图型/大数字两档/
+    VS 圆标压卡/image_full 标题压条压图）文本框重叠零 WARN——
+    30% 阈值标定面：合法名义框最大交叠 cover 标题/副题 25%。"""
+    chk = _load_checker()
+    img = _make_img(tmp_path, "all.png", 1600, 1000)
+    prs = dl.new_deck(theme=theme)
+    dl.cover(prs, "封面标题是结论", "副题说明文字", "meta 信息")
+    dl.cover_hero(prs, "大标题结论句", "副题", "meta")
+    dl.toc(prs, [(f"章节{i}标题", "说明文字") for i in range(4)], 3, 25)
+    dl.bullets(prs, "要点页标题是结论",
+               [("小标题一", "正文说明"), ("小标题二", "正文"),
+                ("小标题三", "正文")], 4, 25, kicker="KICKER",
+               icons=["check", "warning", "gear"])
+    dl.bullets(prs, "带侧栏标题是结论", [("小标题", "正文")] * 3, 5, 25,
+               side=lambda s, x, y, w, h: dl.rect(s, x, y, w, h,
+                                                  fill="card"))
+    dl.cards3(prs, "三卡标题是结论",
+              [("卡一", "大", "说明"), ("卡二", "字", "说明"),
+               ("卡三", "位", "说明")], 6, 25, kicker="K", icons="check")
+    for i, kind in enumerate(["column", "bar", "line", "stacked_bar"]):
+        dl.chart_page(prs, "图表标题是结论", ["甲", "乙", "丙"],
+                      [("系列一", [1, 2, 3], "secondary"),
+                       ("系列二", [2, 1, 2], "accent")], ["注解一"],
+                      7 + i, 25, kind=kind)
+    dl.big_number(prs, "大数字标题", "8.76", "小时", "说明文字", 11, 25,
+                  kicker="K")
+    dl.big_number(prs, "大数字标题", "8.76", "小时", "说明文字说明",
+                  12, 25, size=150)
+    dl.section_divider(prs, 2, "章节标题", "副题", 13, 25, sections=4)
+    dl.table_page(prs, "表格标题是结论", ["列一", "列二", "列三"],
+                  [["甲", "乙", "丙"]] * 4, 14, 25, kicker="K",
+                  source="来源注")
+    dl.vs_page(prs, "对比标题是结论",
+               ("左栏", ["要点一", "要点二", "要点三", "要点四"]),
+               ("右栏", ["要点一", "要点二", "要点三", "要点四"]),
+               15, 25, kicker="K")
+    dl.image_full(prs, img, "全幅标题", "说明 caption", 16, 25)
+    dl.image_side(prs, "右图标题是结论",
+                  [("点一", "文"), ("点二", "文"), ("点三", "文")],
+                  img, 17, 25, kicker="K")
+    dl.image_side(prs, "左图标题是结论", [("点一", "文")] * 3, img,
+                  18, 25, side="left", kicker="K")
+    dl.gallery4(prs, "四宫格标题是结论",
+                [(img, f"图{i}说明") for i in range(4)], 19, 25,
+                kicker="K")
+    dl.timeline_page(prs, "时间线标题是结论",
+                     [(f"202{i}", f"事件{i}", "说明") for i in range(6)],
+                     20, 25, kicker="K")
+    dl.quote_page(prs, "一句引言文字", "—— 出处", 21, 25)
+    dl.quote_page(prs, "浅底引言", "—— 出处", 22, 25, dark=False)
+    dl.kpi_band(prs, "指标标题是结论",
+                [(f"{i}0", f"标签{i}", "变化 +1") for i in range(5)],
+                23, 25, kicker="K", source="来源")
+    dl.kpi_band(prs, "指标组合标题是结论", [("10", "标签", "变化")] * 3,
+                24, 25, points=[("解读一", "正文"), ("解读二", "正文")])
+    dl.closing(prs, "结尾一", "结尾二", "meta")
+    warns = []
+    for i, slide in enumerate(prs.slides, 1):
+        chk.check_text_overlap(slide, i, warns)
+    assert warns == [], (theme, warns)

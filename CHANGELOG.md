@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.32.0 — 2027-01-01
+
+Text-box overlap WARN (BACKLOG item 1): `check_pptx` now warns when
+two text-bearing shapes on a slide overlap by more than 30% of the
+smaller box — the top render defect was previously invisible to the
+checker (density union actually *drops* when boxes overlap).
+
+- Threshold calibrated on all-layout decks (25 pages × 3 themes,
+  geometry identical across themes): legitimate nominal-box overlap
+  tops out at 25% (cover title/subtitle boxes — glyphs don't touch),
+  then quote mark 20%, big_number size=150 16%, timeline end labels
+  11%, toc 8%, kicker/title 6.7%. 30% = max + 5pt margin; half-height
+  title collision (50%) and a label fully inside a text box (100%)
+  both hit.
+- Intentional overlays excluded by structure, not a shape-name
+  allowlist: VS badge over cards, image_full title over the
+  translucent bar and full-bleed image, card/header text over blank
+  rectangles — the covered shape carries no text. Chart frames don't
+  count as text-bearing (callouts over charts are deliberate);
+  tables do (cells are real text). Group children use the §17 affine
+  geometry. WARN only, reports page + both shape ids + overlap %.
+- Synthetic counterexample hits exactly once (adjacent boxes, text
+  over blank card, text over image all silent; group child over a
+  top-level title hits at 100%); LibreOffice render confirms the hit
+  page's glyphs really collide and the exempt surfaces render clean.
+  Both examples PASS with zero WARN, rebuilt slide+chart XML
+  byte-identical. pytest 125 → 130. See pitfalls §19.
+- Residual: nominal overlap ≤30% stays silent even if glyphs already
+  touch inside padded boxes (e.g. long timeline labels at 11%);
+  render inspection remains the backstop.
+
 ## v1.31.0 — 2026-12-31
 
 Stacked bars for composition (BACKLOG item 1):

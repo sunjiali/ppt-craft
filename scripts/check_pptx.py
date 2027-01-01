@@ -18,6 +18,9 @@ v1.31.0 堆积条同判——chart_type 含 BAR 即覆盖 BAR_STACKED）/
 ≥18pt 或 14pt 粗体 <3:1 WARN，只查能确定底色的情形——形状自身
 实色填充、完整垫在文字框下的实色形状、或页/版式/母版实色背景；
 图片/渐变/透明/主题色/部分重叠一律跳过，宁漏报不误报）/
+文本框重叠（v1.32.0：同页两个带非空文本的形状包围盒交叠面积
+>较小框 30% WARN，阈值由三主题全版式 deck 标定——合法版式名义框
+最大交叠 25%，见 pitfalls §19；文字压无字卡面/标题条/图不报）/
 标题行数（v1.10.0：内容页标题估算 >2 行 WARN）/
 标题质量启发式（v1.11.0：标题过短 / 缺动词且无量化数字 WARN，只 WARN 不 FAIL）/
 页面元素密度（v1.12.0：内容区包围盒并集占用率，关键页 >60% / 普通页 >85% WARN）/
@@ -813,6 +816,84 @@ def check_contrast(slide, page, warns, seen):
               _text_bg_hex(shape, bbox, flat, idx, page_bg), where)
 
 
+# ---------- 文本框重叠（v1.32.0） ----------
+# 重叠是渲染目检头号硬伤，但密度检查用包围盒并集——两个文本框互相
+# 压字占用率反而更低，机器面此前全盲。本检查只判同页两个都带非空
+# 文本的形状（文本框/带字 autoshape/非空表格）的画布包围盒交叠：
+# 交叠面积 > 较小框面积的 30% → WARN（只 WARN 不 FAIL：名义框交叠
+# 不等于字形相压，最终以渲染目检为准）。
+# 阈值标定（2027-01-01 三主题 × 25 页全版式 deck 实测，版式几何与
+# 主题无关、三主题数值逐项相同）：合法版式的名义框交叠最大 25%
+# （cover 标题框 1.6in 高、副题在其下 1.45in 处起，交叠占副题框
+# 25%，54pt 字形实际只占上半框、不压副题）；其余依次为 quote_page
+# 大引号压引文框 20%、big_number size=150 数字框压说明框 16%、
+# timeline 6 节点两端标签框互压 11%（居中文字、字形不碰）、toc
+# 条目标题/说明 8%、header kicker/标题 6.7%。30% = 合法最大值
+# 25% + 5pt 余量；同尺寸标题框错开半个框高（50%）、小标签整框
+# 落进大文本框（100%）都命中。≤30% 的名义交叠不报——含字形已
+# 相压但框垫得厚的情形，这是本口径的已知漏报面，目检兜底。
+# 刻意叠放面靠结构规则排除、不设形状名白名单：VS 圆标压卡片、
+# image_full 标题压半透明标题条与全幅图、卡片文字压卡面、栏头
+# 文字压栏头矩形——被压的都是无字形状（矩形/图片），不在双文本
+# 判定面内，实测全版式 deck 这些面零命中。图表框不算带文本形状
+# （内部刻度/标签不在形状层，标注框压图表是常见自觉做法）；
+# 表格算（单元格是真文本，标题压表格须报）。group 子形状走
+# _iter_shapes_transformed 的仿射变换几何（§17），与越界/密度同源。
+TEXT_OVERLAP_MAX_RATIO = 0.30
+
+
+def overlap_ratio(bbox_a, bbox_b):
+    """两包围盒交叠面积 / 较小框面积（0–1）；相邻/相切为 0，
+    小框整框落进大框为 1。任一框面积非正返回 0，不猜。"""
+    iw = min(bbox_a[2], bbox_b[2]) - max(bbox_a[0], bbox_b[0])
+    ih = min(bbox_a[3], bbox_b[3]) - max(bbox_a[1], bbox_b[1])
+    if iw <= 0 or ih <= 0:
+        return 0.0
+    area_a = (bbox_a[2] - bbox_a[0]) * (bbox_a[3] - bbox_a[1])
+    area_b = (bbox_b[2] - bbox_b[0]) * (bbox_b[3] - bbox_b[1])
+    smaller = min(area_a, area_b)
+    if smaller <= 0:
+        return 0.0
+    return iw * ih / smaller
+
+
+def _shape_text_snippet(shape):
+    """形状的非空文本首段（截断供报告）；无文本返回空串。
+    表格取首个非空单元格。"""
+    if getattr(shape, "has_table", False) and shape.has_table:
+        for row in shape.table.rows:
+            for cell in row.cells:
+                text = cell.text_frame.text.strip()
+                if text:
+                    return text[:14]
+        return ""
+    if getattr(shape, "has_text_frame", False):
+        return shape.text_frame.text.strip()[:14]
+    return ""
+
+
+def check_text_overlap(slide, page, warns):
+    """文本框重叠检查（v1.32.0）：同页双文本形状包围盒交叠
+    >较小框 30% → WARN 报页码+两形状 id+交叠占比。"""
+    flat = []
+    for shape, bbox, _w, _h in _iter_shapes_transformed(slide.shapes):
+        if bbox is None:
+            continue
+        snippet = _shape_text_snippet(shape)
+        if snippet:
+            flat.append((shape, bbox, snippet))
+    for i in range(len(flat)):
+        for j in range(i + 1, len(flat)):
+            shape_a, bbox_a, text_a = flat[i]
+            shape_b, bbox_b, text_b = flat[j]
+            ratio = overlap_ratio(bbox_a, bbox_b)
+            if ratio > TEXT_OVERLAP_MAX_RATIO:
+                warns.append(
+                    f"p{page}: 文本框重叠 id {shape_a.shape_id}「{text_a}」与 "
+                    f"id {shape_b.shape_id}「{text_b}」交叠占较小框 "
+                    f"{ratio * 100:.0f}% > {TEXT_OVERLAP_MAX_RATIO * 100:.0f}%"
+                    "（两处文字可能互压——挪开或缩框，渲染目检确认字形）")
+
 def check_charts(slide, page, warns):
     """图表截断轴检查（v1.28.0）：柱/条形图值轴下限 >0 → WARN。
 
@@ -1166,6 +1247,7 @@ def main():
         anim_effects += check_timing(slide, i, fails)
         check_charts(slide, i, warns)
         check_contrast(slide, i, warns, contrast_seen)
+        check_text_overlap(slide, i, warns)
         lt, lj, le = check_links(slide, i, fails)
         link_total += lt
         link_jumps += lj

@@ -7,21 +7,7 @@
 
 ## 待办（按优先级排序）
 
-1. **check_pptx 文本框重叠 WARN**
-   - 为什么：重叠是渲染目检的头号硬伤（pitfalls §9），但机器面
-     只有密度并集——两个文本框互相压字、占用率反而更低，检查器
-     全盲；每次靠眼睛逐页找。
-   - 验收：同页两个带非空文本的形状包围盒交叠面积超过较小框的
-     一定比例（阈值用全版式 deck 标定并写明）→ WARN 报页码+两
-     形状 id+交叠占比，只 WARN 不 FAIL；group 子形状走既有仿射
-     变换几何（§17）；刻意叠放面须逐个实测后书面豁免或用结构
-     规则排除（如 VS 圆标压卡片、image_full 标题压标题条、全幅
-     图上文字——豁免理由写进 design-spec，不许静默白名单形状名）；
-     合成反例：两标题框交叠命中、相邻不交叠不命中、文本压无字
-     卡面不命中；三主题全版式 deck 与两示例零新增 WARN（标定
-     不过就调阈值/规则，不许给示例开特例）；pytest 正反用例。
-
-2. **check_pptx 表格单元格文本溢出 WARN**
+1. **check_pptx 表格单元格文本溢出 WARN**
    - 为什么：主循环对表格只查字号/ea/残留（check_text_frame），
      est_overflow 对表格整段跳过——长文本塞窄列、行高被撑爆或
      截断，生成侧与检查侧都无人警告（pitfalls §3 的表格版）。
@@ -34,7 +20,7 @@
      LO 渲染对照一例命中页（估算说溢出、渲染确实挤/截）；
      pytest 正反用例；口径入 design-spec 表格节。
 
-3. **段落级 build 动画 spike（p:bldLst）→ 结论定 API**
+2. **段落级 build 动画 spike（p:bldLst）→ 结论定 API**
    - 为什么：pitfalls §14 明记「段落级 build（p:bldLst）仍未做」；
      演讲型 deck 最常用的动画是要点逐条出现，现在只能逐形状
      add_entrance，而 bullets 的标记/小标题/正文是三个形状、
@@ -51,7 +37,7 @@
      渲染目检、pytest 正反用例；PowerPoint 放映未验边界照旧
      明示。
 
-4. **group flip/rot 检查器几何渲染实测补齐**
+3. **group flip/rot 检查器几何渲染实测补齐**
    - 为什么：§17 坐标换算的 flipH/flipV/rot 分支按 ECMA-376
      语义实现、pytest 只覆盖缩放与嵌套，flip/rot 未经渲染实测
      ——外来 deck 带翻转/旋转 group 时越界/DPI/重叠判定可能
@@ -66,6 +52,19 @@
      §17 验证边界（哪几档已渲染实测、哪几档仍是语义推断）。
 
 ## 已完成
+
+- v1.32.0 check_pptx 文本框重叠 WARN（同页双文本形状包围盒交叠
+  >较小框 30% WARN 报页码+两 id+占比，只 WARN 不 FAIL；阈值三主题
+  25 页全版式 deck 标定——合法名义框最大交叠 cover 标题/副题 25%
+  （字形不压，LO 渲染目检确认）、quote 引号 20%、big_number 150 档
+  16%、timeline 两端标签 11%、toc 8%、kicker/标题 6.7%，30% 留 5pt
+  余量；刻意叠放面靠结构规则排除无白名单——VS 圆标压卡、image_full
+  标题压标题条/全幅图、卡片/栏头文字压无字矩形被压方无文本，图表框
+  不算带文本、表格算，group 子形状走 §17 仿射几何；合成反例两标题
+  交叠 50% 命中、相邻/压无字卡面/压图不命中、group 子框压顶层标题
+  100% 命中，LO 渲染命中页字形真压、豁免面干净；两示例 PASS 零 WARN、
+  重生 slide+chart XML 逐字节不变，pytest 125→130，见 pitfalls §19；
+  残余：≤30% 名义交叠不报，框垫厚时字形已压靠目检兜底）
 
 - v1.31.0 chart_page 堆积条 kind="stacked_bar"（构成图：先 spike
   探针四页——类目默认倒序同 bar、reverse_order+crosses=max 修正
